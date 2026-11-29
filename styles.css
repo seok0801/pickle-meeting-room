@@ -830,6 +830,8 @@ input:focus, select:focus, textarea:focus {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   box-shadow: var(--shadow-sm);
+  /* 인용 박스의 한 줄(nowrap) 미리보기가 말풍선을 화면 밖으로 늘리지 않도록 */
+  min-width: 0;
 }
 /* 꼬리 — 상대(왼쪽) */
 .msg:not(.is-me) .msg-bubble { border-bottom-left-radius: 5px; }
@@ -863,6 +865,8 @@ input:focus, select:focus, textarea:focus {
   align-items: flex-start;
   gap: 1px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0 0 6px;
   padding: 4px 8px 5px;
   border: 0;
@@ -888,6 +892,7 @@ input:focus, select:focus, textarea:focus {
 }
 .msg-quote-text {
   max-width: 100%;
+  min-width: 0;
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.4;
