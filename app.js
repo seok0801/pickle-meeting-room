@@ -712,10 +712,13 @@
     });
   }
 
-  function renderTargets() {
+  function renderTargets(reveal) {
     var wrap = pickTargetChips;
     if (!wrap) return;
     if (targetName && !pickleNameById(targetName)) targetName = '';   // 퇴근한 피클이면 전체로
+    // 목록을 다시 그릴 때마다 스크롤이 0으로 튀지 않게 위치를 기억해 둡니다.
+    // (관제실은 피클 상태가 자주 바뀌어 다시 그리는 일이 많습니다.)
+    var keepLeft = wrap.scrollLeft;
     wrap.textContent = '';
 
     var all = el('button', 'target-chip' + (targetName ? '' : ' is-active'), '전체');
@@ -750,12 +753,13 @@
     });
 
     // 선택된 칩이 스크롤 밖에 있으면 보이게 맞춥니다.
+    wrap.scrollLeft = keepLeft;
     var active = wrap.querySelector('.target-chip.is-active');
-    if (active && wrap.scrollWidth > wrap.clientWidth) {
-      var left = active.offsetLeft - wrap.offsetLeft;
-      if (left < wrap.scrollLeft || left + active.offsetWidth > wrap.scrollLeft + wrap.clientWidth) {
-        wrap.scrollLeft = Math.max(0, left - 10);
-      }
+    if (reveal && active && wrap.scrollWidth > wrap.clientWidth) {
+      var a = active.getBoundingClientRect();
+      var w = wrap.getBoundingClientRect();
+      if (a.left < w.left - 1) wrap.scrollLeft += a.left - w.left - 8;
+      else if (a.right > w.right + 1) wrap.scrollLeft += a.right - w.right + 8;
     }
     requestAnimationFrame(updateTargetNav);
     renderTargetState();
@@ -782,7 +786,7 @@
 
   function setTarget(name) {
     targetName = name && pickleNameById(name) ? name : '';
-    renderTargets();
+    renderTargets(true);   // 대상이 바뀔 때만 그 칩이 보이게 스크롤을 맞춥니다
   }
 
   if (pickTargetChips) {
@@ -2494,7 +2498,7 @@
 
   function renderAll() {
     renderAttend();
-    renderTargets();
+    renderTargets(true);
     renderOwnerSelect();
     renderItems();
     renderChat();
@@ -2611,7 +2615,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129f',
+    version: '20261129g',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
