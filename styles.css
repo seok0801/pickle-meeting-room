@@ -182,6 +182,7 @@ html.is-kb .dock { display: none !important; }
 }
 .version-chip:hover { background: #FFF1D6; }
 .version-chip:active { transform: translateY(1px); }
+.version-chip[hidden] { display: none; }
 
 /* ---------- room chip (현재 접속 중인 회의실) ---------- */
 .room-chip {
