@@ -1269,12 +1269,22 @@
     if (!chatFeed || !btnJump) return;
     var gap = feedGapBottom();
     var canScroll = chatFeed.scrollHeight - chatFeed.clientHeight > 4;
-    if (gap <= JUMP_GAP) { jumping = false; newBelow = false; }
+    // 맨 아래 근처로 돌아오면 '새 글' 배지는 지웁니다.
+    if (gap <= JUMP_GAP) newBelow = false;
+    // ↓로 내려가는 중에는 정말 맨 아래에 닿았을 때만 풉니다(도중에 높이가 늘어도 끝까지 내려가게).
+    if (gap <= 8) jumping = false;
     var show = !chatFeed.hidden && canScroll && gap > JUMP_GAP && !jumping;
     btnJump.hidden = !show;
     if (jumpNew) jumpNew.hidden = !(show && newBelow);
     // 위로 올려 읽는 중 새 글이 아래에 쌓였으면 '새 글'을 함께 읽어 줍니다(시각 배지 + 스크린리더 문구).
     btnJump.setAttribute('aria-label', (show && newBelow) ? '맨 아래로 이동 — 새 글 있음' : '맨 아래로 이동');
+  }
+
+  // 사용자가 직접 스크롤·터치하면 자동 도착은 그만둡니다.
+  function cancelJump() {
+    if (!jumping) return;
+    jumping = false;
+    updateChatJump();
   }
 
   function jumpToBottom() {
@@ -1288,17 +1298,27 @@
     } catch (e) {
       chatFeed.scrollTop = chatFeed.scrollHeight;
     }
-    // smooth 스크롤이 중간에 끊기거나 scroll 이벤트가 늦게 와도 상태가 어긋나지 않게 한 번 더 맞춥니다.
     setTimeout(updateChatJump, 80);
-    setTimeout(updateChatJump, 620);
+    // 내려가는 사이 새 글이 와서 높이가 늘거나 부드러운 스크롤이 중간에 끊기면 도착 전에 멀줄 수 있습니다.
+    // 그때는 맨 아래로 마저 맞춰 '눌렀는데 맨 아래가 아닌' 상태를 남기지 않습니다.
+    setTimeout(function () {
+      if (!jumping || !chatFeed) return;
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+      jumping = false;
+      newBelow = false;
+      updateChatJump();
+    }, 800);
   }
 
   if (btnJump) btnJump.addEventListener('click', jumpToBottom);
   if (chatFeed) {
     chatFeed.addEventListener('scroll', function () {
-      if (jumping && feedGapBottom() <= JUMP_GAP) jumping = false;
+      if (jumping && feedGapBottom() <= 8) { jumping = false; newBelow = false; }
       updateChatJump();
     }, { passive: true });
+    ['wheel', 'touchstart'].forEach(function (ev) {
+      chatFeed.addEventListener(ev, cancelJump, { passive: true });
+    });
   }
   window.addEventListener('resize', updateChatJump);
   window.addEventListener('orientationchange', function () { setTimeout(updateChatJump, 120); });
@@ -3051,7 +3071,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261130d',
+    version: '20261130e',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
