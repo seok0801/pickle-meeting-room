@@ -8,6 +8,7 @@
   var MAX_TL = 60;
   var MAX_CHAT_TEXT = 8000;        // 한 메시지 글자 수 상한 (RTDB 규칙과 같은 8000자)
   var MAX_IMAGE_CHARS = 400000;    // 말풍선 사진(data URL) 상한 — RTDB 규칙과 맞춤
+  var MAX_REPLY_SNIPPET = 80;      // 답장 인용(replyTo.text) 1줄 미리보기 글자 수 상한
   var MIN_KEY_LEN = 20;   // RTDB 규칙과 같은 초대 키 최소 길이
 
   // 무료 Firebase Realtime Database(Spark 플랜 · 싱가포르 리전) — 주소만 미리 넣어 둡니다.
@@ -239,6 +240,9 @@
       };
       var img = safeImage(m.image);
       if (img) msg.image = img;
+      // 답장 인용(replyTo) — 옛 기록에는 없는 필드라 있으면 그대로 읽고, 모양이 틀리면 버립니다.
+      var rep = normalizeReply(m.replyTo);
+      if (rep) msg.replyTo = rep;
       out.timeline.push(msg);
     });
     return out;
@@ -886,6 +890,34 @@
     if (rest) bubble.appendChild(document.createTextNode(rest));
   }
 
+  /* ---------------------- 답장(replyTo) — 카톡식 인용 답장 ---------------------- */
+
+  // 인용 미리보기는 언제나 한 줄 — 줄바꿈·연속 공백을 접고 길면 자릅니다.
+  function oneLineText(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  }
+
+  // 사진만 있는 말풍선은 본문이 '📷 사진'이라 그대로 한 줄 미리보기가 됩니다.
+  function replySnippet(text) {
+    var t = oneLineText(text);
+    if (t === '📷 사진') return t;
+    t = t.replace(/^@([^\s@]{1,24})\s+/, '');   // 말머리 @이름 은 누가(who)로 이미 보입니다
+    return t.slice(0, MAX_REPLY_SNIPPET);
+  }
+
+  // RTDB 규칙은 timeline/$id 안에 추가 필드를 막지 않으므로 replyTo = { id, who, text }를 함께 저장합니다.
+  // 본문(text)은 기존 8000자 규칙 그대로라, 옛 버전 클라이언트·에이전트도 replyTo를 모른 채 본문을 정상 수신합니다.
+  function normalizeReply(v) {
+    if (!v || typeof v !== 'object') return null;
+    var id = typeof v.id === 'string' ? v.id.slice(0, 64) : '';
+    if (!id) return null;
+    return {
+      id: id,
+      who: String(v.who || '피클').slice(0, 24),
+      text: replySnippet(v.text)
+    };
+  }
+
   // 대상이 정해져 있으면 이미 @이름을 직접 쓴 경우를 빼고 말머리를 붙입니다.
   function withTarget(text) {
     if (!targetName) return text;
@@ -897,7 +929,7 @@
     return at + ' ' + text;
   }
 
-  function addLine(who, text, kind, image) {
+  function addLine(who, text, kind, image, reply) {
     var line = {
       id: uid('t'),
       who: who,
@@ -907,8 +939,93 @@
     };
     var img = safeImage(image);
     if (img) line.image = img;
+    var rep = normalizeReply(reply);
+    if (rep) line.replyTo = rep;   // 답장이면 인용 대상만 덧붙임 — 본문(text)은 그대로
     state.timeline.push(line);
     if (state.timeline.length > MAX_TL) state.timeline = state.timeline.slice(-MAX_TL);
+  }
+
+  // 답장 대상 — null 또는 { id, who, text }. 입력창 위 미리보기 바와 sendChat이 함께 씁니다.
+  var replyTarget = null;
+  var replyBar = $('#replyBar');
+  var replyFlashTimer = null;
+  var replyToastTimer = null;
+
+  // 입력창 바로 위 미리보기 바 — 보일 때만 자리를 차지합니다(hidden).
+  function renderReplyBar() {
+    if (!replyBar) return;
+    var on = !!replyTarget;
+    replyBar.hidden = !on;
+    var who = $('#replyBarWho');
+    var txt = $('#replyBarText');
+    if (who) who.textContent = on ? (replyTarget.who || '피클') + '에게 답장' : '';
+    if (txt) txt.textContent = on ? (replyTarget.text || '') : '';
+    var main = $('#replyBarTarget');
+    if (main) main.setAttribute('aria-label', on ? (replyTarget.who || '피클') + '에게 답장 — 원문으로 이동' : '답장 대상 원문으로 이동');
+  }
+
+  // 말풍선의 ↩을 누를 때 — 대상만 잡아 두고 입력창으로 포커스를 보냅니다.
+  function setReplyTarget(id, who, text) {
+    var rep = normalizeReply({ id: id, who: who, text: text });
+    if (!rep) return;
+    replyTarget = rep;
+    renderReplyBar();
+    var input = $('#chatText');
+    if (input) input.focus();
+  }
+
+  function clearReplyTarget() {
+    replyTarget = null;
+    renderReplyBar();
+  }
+
+  // 원본 말풍선 찾기 — 목록(MAX_TL)에서 이미 트림된 오래된 메시지면 null.
+  function findMessageNode(id) {
+    if (!chatFeed || !id) return null;
+    var rows = chatFeed.children;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r && r.classList && r.classList.contains('msg') && r.dataset && r.dataset.id === id) return r;
+    }
+    return null;
+  }
+
+  function flashMessage(node) {
+    if (!node) return;
+    node.classList.remove('is-flash');
+    void node.offsetWidth;   // 애니메이션을 처음부터 다시 틀기 위한 강제 리플로
+    node.classList.add('is-flash');
+    clearTimeout(replyFlashTimer);
+    replyFlashTimer = setTimeout(function () { node.classList.remove('is-flash'); }, 1900);
+  }
+
+  // 작은 안내 토스트 — 원본을 찾지 못했을 때만 뜹니다.
+  function showChatToast(msg) {
+    var t = $('#chatToast');
+    if (!t) {
+      t = el('div', 'chat-toast');
+      t.id = 'chatToast';
+      t.setAttribute('role', 'status');
+      t.setAttribute('aria-live', 'polite');
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('is-show');
+    clearTimeout(replyToastTimer);
+    replyToastTimer = setTimeout(function () { t.classList.remove('is-show'); }, 2400);
+  }
+
+  // 인용 박스·미리보기 바의 원문 이동 — 부드럽게 가운데로 보내고 잠깐 하이라이트합니다.
+  function jumpToMessage(id) {
+    var node = findMessageNode(id);
+    if (!node) {
+      showChatToast('원본 메시지를 찾을 수 없어요 — 오래된 메시지는 정리됩니다');
+      return false;
+    }
+    try { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    catch (e) { node.scrollIntoView(); }
+    flashMessage(node);
+    return true;
   }
 
   // 이벤트에 대한 피클의 짧은 반응 (채팅 + 말풍선)
@@ -1003,12 +1120,35 @@
         else bubble.appendChild(shot);
       }
       bubble.title = day + ' ' + fmtTime(m.ts);
+
+      // 답장 인용 박스 — 본문 위에 ↩ [who] + 원문 1줄. 누르면 원본 말풍선으로 이동합니다.
+      var rep = normalizeReply(m.replyTo);
+      if (rep) {
+        var quote = el('button', 'msg-quote');
+        quote.type = 'button';
+        quote.dataset.replyto = rep.id;
+        quote.title = '원본 메시지로 이동';
+        quote.setAttribute('aria-label', (rep.who || '피클') + '에게 쓴 답장 — 원본 메시지로 이동: ' + (rep.text || ''));
+        quote.appendChild(el('span', 'msg-quote-who', '↩ ' + (rep.who || '피클')));
+        quote.appendChild(el('span', 'msg-quote-text', rep.text || ''));
+        if (bubble.firstChild) bubble.insertBefore(quote, bubble.firstChild);
+        else bubble.appendChild(quote);
+      }
+
       var time = el('span', 'msg-time', fmtTime(m.ts));
+      // ↩ 답장 — PC는 말풍선에 마우스를 올리거나 키보드 포커스가 갈 때만, 터치 기기는 항상 보이게(CSS).
+      var replyBtn = el('button', 'msg-reply-btn', '↩');
+      replyBtn.type = 'button';
+      replyBtn.dataset.reply = m.id;
+      replyBtn.title = (isMe ? '내' : (m.who || '피클')) + ' 메시지에 답장';
+      replyBtn.setAttribute('aria-label', (isMe ? '내' : (m.who || '피클')) + ' 메시지에 답장');
       if (mine) {
         line.appendChild(time);
+        line.appendChild(replyBtn);
         line.appendChild(bubble);
       } else {
         line.appendChild(bubble);
+        line.appendChild(replyBtn);
         line.appendChild(time);
       }
       body.appendChild(line);
@@ -1483,11 +1623,14 @@
     if (!text && !image) { input.focus(); return; }
     if (text.length > MAX_CHAT_TEXT) text = text.slice(0, MAX_CHAT_TEXT);
     // 사진만 보낼 때도 RTDB 규칙(text 필수)을 통과하도록 안내 문구를 넣습니다.
-    addLine('나', withTarget(text || '📷 사진'), 'note', image);
+    // 답장 대상이 잡혀 있으면 이번 메시지에 인용 정보(replyTo)를 함께 저장합니다.
+    // 본문(text)은 기존 규칙(MAX_CHAT_TEXT·@말머리) 그대로라 옛 클라이언트·에이전트도 정상 수신합니다.
+    addLine('나', withTarget(text || '📷 사진'), 'note', image, replyTarget);
     input.value = '';
     if (typeof Mention !== 'undefined') Mention.close();
     setPendingImage('', '');
     resetComposerHeight();
+    clearReplyTarget();
     save();
     renderChat();
     if (chatFeed) chatFeed.scrollTop = chatFeed.scrollHeight;
@@ -1502,6 +1645,61 @@
         sendChat();
       });
     }
+  })();
+
+  /* ------------------------------ 답장 선택 · 취소 배선 ------------------------------ */
+
+  // 말풍선의 ↩(답장 선택)와 인용 박스(원본 이동)는 목록을 다시 그려도 그대로 동작하도록 위임으로 받습니다.
+  (function wireReply() {
+    renderReplyBar();
+
+    if (chatFeed) {
+      chatFeed.addEventListener('click', function (e) {
+        var n = e.target;
+        while (n && n !== chatFeed && !(n.classList && (n.classList.contains('msg-reply-btn') || n.classList.contains('msg-quote')))) n = n.parentNode;
+        if (!n || n === chatFeed) return;
+
+        if (n.classList.contains('msg-reply-btn')) {
+          e.preventDefault();
+          var id = n.dataset.reply || '';
+          var m = null;
+          for (var i = 0; i < state.timeline.length; i++) {
+            if (state.timeline[i].id === id) { m = state.timeline[i]; break; }
+          }
+          if (!m) return;
+          setReplyTarget(m.id, m.who, m.text);
+          return;
+        }
+
+        e.preventDefault();
+        jumpToMessage(n.dataset.replyto || '');
+      });
+    }
+
+    var cancel = $('#replyBarCancel');
+    if (cancel) {
+      cancel.addEventListener('click', function () {
+        clearReplyTarget();
+        var input = $('#chatText');
+        if (input) input.focus();
+      });
+    }
+
+    var main = $('#replyBarTarget');
+    if (main) {
+      main.addEventListener('click', function () {
+        if (replyTarget) jumpToMessage(replyTarget.id);
+      });
+    }
+
+    // Esc — @멘션 팝업이 열려 있으면 그 팝업이 먼저 닫고(기본 동작 차단), 사진 확대 보기 중이면 그 창이 먼저 닫힙니다.
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      var modal = $('#imgModal');
+      if (modal && !modal.hidden) return;
+      if (!replyTarget) return;
+      clearReplyTarget();
+    });
   })();
 
   /* ------------------------------ 사진 확대 보기 ------------------------------ */
@@ -2277,6 +2475,7 @@
     var wasEntered = ENTERED;
     INVITE.room = room;
     INVITE.key = key;
+    clearReplyTarget();   // 다른 방·모드로 옮겨 가면 답장 대상은 그 방의 메시지가 아닐 수 있습니다
     state = loadState();
     setLockStatus('입장 확인 중…', null);
 
@@ -2628,7 +2827,8 @@
     var parts = [String(t.length)];
     for (var i = 0; i < t.length; i++) {
       var m = t[i];
-      parts.push(m.id + '|' + m.ts + '|' + m.who + '|' + m.kind + '|' + (m.image ? m.image.length : 0) + '|' + sigHash(m.text));
+      parts.push(m.id + '|' + m.ts + '|' + m.who + '|' + m.kind + '|' + (m.image ? m.image.length : 0) + '|' + sigHash(m.text) +
+        '|' + (m.replyTo ? m.replyTo.id + ':' + sigHash(m.replyTo.who + '\u0001' + m.replyTo.text) : ''));
     }
     for (var j = 0; j < state.pickles.length; j++) {
       var p = state.pickles[j];
@@ -2777,7 +2977,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261130a',
+    version: '20261130b',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -2885,6 +3085,27 @@
     },
     // @ 멘션 자동완성 상태(비밀값 없음) — 배포 검증에서 팝업 목록·선택 결과 확인용
     mention: function () { return Mention.state(); },
+    // 답장 상태(비밀값 없음) — 배포 검증에서 ↩ 선택·미리보기 바·인용 박스 수를 확인합니다.
+    reply: function () {
+      var bar = $('#replyBar');
+      var who = $('#replyBarWho');
+      var txt = $('#replyBarText');
+      var quotes = chatFeed ? chatFeed.querySelectorAll('.msg-quote').length : 0;
+      var buttons = chatFeed ? chatFeed.querySelectorAll('.msg-reply-btn').length : 0;
+      var withReplyTo = 0;
+      state.timeline.forEach(function (m) { if (m.replyTo) withReplyTo += 1; });
+      return {
+        target: replyTarget ? { id: replyTarget.id, who: replyTarget.who, text: replyTarget.text } : null,
+        barVisible: !!(bar && !bar.hidden),
+        barWho: who ? who.textContent : '',
+        barText: txt ? txt.textContent : '',
+        buttons: buttons,
+        quotes: quotes,
+        withReplyTo: withReplyTo,
+        flash: chatFeed ? chatFeed.querySelectorAll('.msg.is-flash').length : 0,
+        toast: $('#chatToast') ? $('#chatToast').textContent : ''
+      };
+    },
     // 대상 칩 바 상태(비밀값 없음) — 가로 넘김·화살표 노출·현재 대상 검증용
     targets: function () {
       var w = pickTargetChips;
