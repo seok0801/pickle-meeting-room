@@ -788,7 +788,9 @@
     if (input) {
       input.placeholder = targetName
         ? targetName + (isAi() ? '에게 보낼 오더 입력...' : '에게 보낼 메시지 입력...')
-        : (isAi() ? '오더·보고를 입력하고 Enter' : '메시지를 입력하고 Enter');
+        : isTouchPrimary()
+          ? (isAi() ? '오더·보고를 입력하세요' : '메시지를 입력하세요')
+          : (isAi() ? '오더·보고를 입력하고 Enter' : '메시지를 입력하고 Enter');
     }
     var items = document.querySelectorAll('.attend-item');
     for (var i = 0; i < items.length; i++) {
@@ -1111,6 +1113,19 @@
     input.style.overflowY = h > CHAT_MAX_H + 1 ? 'auto' : 'hidden';
   }
 
+  // 터치가 주 입력인 기기(휴대폰·태블릿)인지 봅니다.
+  // 이런 기기에서는 Enter가 곧 줄바꿈이어야 하고(카톡·피클 채팅과 동일), 전송은 화면의 전송 버튼으로만 합니다.
+  var touchPrimaryCached = null;
+  function isTouchPrimary() {
+    if (touchPrimaryCached !== null) return touchPrimaryCached;
+    var coarse = false;
+    try { coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { coarse = false; }
+    var touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+    var mobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(String(navigator.userAgent || ''));
+    touchPrimaryCached = coarse || (touch && mobileUa);
+    return touchPrimaryCached;
+  }
+
   // 전송 후에는 다시 한 줄 높이로 되돌립니다.
   function resetComposerHeight() {
     var input = $('#chatText');
@@ -1203,13 +1218,16 @@
     input.addEventListener('input', autoResize);
     input.addEventListener('compositionstart', function () { composing = true; });
     input.addEventListener('compositionend', function () { composing = false; composedAt = Date.now(); });
-    // Enter는 전송, Shift+Enter는 줄바꿈.
+    // PC: Enter는 전송, Shift+Enter는 줄바꿈. 터치 기기: Enter는 줄바꿈(전송은 전송 버튼으로만).
     // 한글 입력기(IME)가 조합을 마무리하는 Enter(조합 중 · keyCode 229)로는 절대 전송하지 않습니다.
     input.addEventListener('keydown', function (e) {
       // @ 멘션 팝업이 떠 있으면 ↑↓·Enter/Tab·Esc를 그 팝업이 먼저 처리합니다(Enter가 전송으로 새지 않게).
       if (typeof Mention !== 'undefined' && Mention.handleKey(e)) return;
       if (e.key !== 'Enter' || e.shiftKey) return;
       if (e.isComposing || e.keyCode === 229 || composing || Date.now() - composedAt < 40) return;
+      // 터치 기기(휴대폰·태블릿)에서는 Enter가 줄바꿈입니다 — 기본 동작을 막지 않고 그대로 둡니다.
+      // (autoResize는 input 이벤트로 늘어납니다. 전송은 전송 버튼만.)
+      if (isTouchPrimary()) return;
       // 글자 수 상한을 넘은 채로 Enter를 치면 잘리지 않게 먼저 막고 알려 줍니다.
       if (input.value.length > MAX_CHAT_TEXT) return;
       e.preventDefault();
@@ -1230,6 +1248,8 @@
         }
       }
     });
+    // 터치 기기의 가상 키보드에는 '전송' 대신 '줄바꿈' 키가 맞습니다(안내문도 위에서 그에 맞게 바뀝니다).
+    if (isTouchPrimary()) { try { input.setAttribute('enterkeyhint', 'enter'); } catch (e) {} }
     autoResize();
   }
   wireComposer();
@@ -2757,7 +2777,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129k',
+    version: '20261130a',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
