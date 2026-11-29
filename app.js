@@ -2500,7 +2500,7 @@
 
   function renderAll() {
     renderAttend();
-    renderTargets(true);
+    renderTargets();   // 주기적 재렌더에서는 대상 칩 스크롤 위치만 보존합니다(화면을 되돌리지 않음)
     renderOwnerSelect();
     renderItems();
     renderChat();
@@ -2617,7 +2617,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129h',
+    version: '20261129i',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
