@@ -1027,9 +1027,10 @@
     renderTyping();
 
     if (chatFeed.hidden) { lastChatId = last; renderSig.chat = chatSignature(); return; }
-    // 새 메시지가 붙었거나, 처음 화면에 나타났거나, 보고 있던 위치가 맨 아래 근처면 맨 아래로
-    if (wasHidden || last !== lastChatId || nearBottom) chatFeed.scrollTop = chatFeed.scrollHeight;
-    else chatFeed.scrollTop = keepTop;   // 읽던 위치 보존 — 맨 아래로 튀지 않게
+    // 맨 아래를 보고 있었거나(근처 80px) 처음 화면에 나타났을 때만 맨 아래로 따라갑니다.
+    // 위로 올려 옛 글을 읽는 중이면 새 글이 와도 읽던 위치를 그대로 지킵니다(맨 아래로 튀지 않게).
+    if (wasHidden || nearBottom) chatFeed.scrollTop = chatFeed.scrollHeight;
+    else chatFeed.scrollTop = keepTop;
     lastChatId = last;
     renderSig.chat = chatSignature();
   }
@@ -2756,7 +2757,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129j',
+    version: '20261129k',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
