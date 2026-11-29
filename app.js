@@ -380,6 +380,7 @@
   }
 
   function renderAttend() {
+    renderCount.attend += 1;
     attendList.textContent = '';
     state.pickles.forEach(function (p) {
       var li = el('li', 'attend-item');
@@ -466,6 +467,7 @@
     });
     renderAttendSummary();
     renderTargetState();
+    renderSig.attend = picklesSignature();
   }
 
   // 관제실 카드에 붙는 소속 태그 — 클로드PC1·코덱스PC1은 PC1, PC2는 PC2, 주봇은 총괄.
@@ -502,6 +504,7 @@
 
   // 관제실 상단 요약 배지 — 접속 · 작업중 · 한도소진 · 중단(접속 끊김) · 미완료 일감.
   function renderAiSummary() {
+    renderSig.ai = aiSummarySignature();
     if (!isAi()) return;
     var counts = { online: 0, working: 0, exhausted: 0, offline: 0 };
     state.pickles.forEach(function (p) { counts[normalizeStatus(p.status)] += 1; });
@@ -539,6 +542,7 @@
     if (current && Array.from(ownerSelect.options).some(function (o) { return o.value === current; })) {
       ownerSelect.value = current;
     }
+    renderSig.owner = ownersSignature();
   }
 
   function visibleItems() {
@@ -618,6 +622,7 @@
   }
 
   function renderItems() {
+    renderCount.items += 1;
     itemList.textContent = '';
     var list = visibleItems();
 
@@ -649,6 +654,7 @@
       : doneCount + ' / ' + total + ' 완료';
     renderDockBadges();
     renderAiSummary();
+    renderSig.items = itemsSignature();
   }
 
   function short(t) { return t.length > 22 ? t.slice(0, 22) + '…' : t; }
@@ -695,6 +701,14 @@
   var chatEmpty = $('#chatEmpty');
   var chatCount = $('#chatCount');
   var lastChatId = null;
+
+  // 렌더 서명 — 각 영역을 마지막으로 그렸을 때의 데이터 요약입니다.
+  // renderAll()은 서명이 바뀐 영역만 다시 그립니다(관제실에서 몇 초마다 오는 원격 갱신으로
+  // 채팅 목록 전체가 지워졌다 다시 그려지며 화면이 깜빡이던 문제를 막습니다).
+  var renderSig = { attend: '', targets: '', owner: '', items: '', chat: '', typing: null, ai: '' };
+  // 실서버 점검용 렌더 횟수 — pickles 상태만 바뀔 때 채팅 목록이 다시 그려지지 않는지 실측합니다.
+  var renderCount = { chat: 0, attend: 0, items: 0, typing: 0 };
+  var typingNodes = [];   // 채팅 목록 뒤에 붙는 '작업중' ••• 말풍선들 — 목록과 따로 관리합니다
 
   /* ---------------------- 대상 지정 (@멘션) ---------------------- */
 
@@ -763,6 +777,7 @@
     }
     requestAnimationFrame(updateTargetNav);
     renderTargetState();
+    renderSig.targets = targetsSignature();
   }
 
   // 입력창 안내문과 접속자 카드 강조를 현재 대상에 맞춥니다.
@@ -933,11 +948,22 @@
   // timeline 데이터(who · text · ts · kind)를 피클 앱/카톡 스타일 말풍선으로 그립니다.
   // 우리 측(나 · 주봇)은 오른쪽, 외부 피클(모모 등)은 왼쪽으로 좌우를 교차시킵니다.
   // 오른쪽에서도 나(노란 말풍선·'나' 배지)와 주봇(파란 말풍선·이름 배지)은 색과 배지로 구분됩니다.
+  //
+  // ⚠️ 관제실은 에이전트가 몇 초마다 상태를 올려 원격 스냅숏이 계속 들어옵니다. 그때마다 이 함수를
+  //    다시 부르면 첫 줄의 chatFeed.textContent = '' 때문에 목록 전체가 지워졌다 다시 그려져
+  //    화면이 미친듯이 깜빡이고 스크롤이 튑니다. 그래서
+  //      ① renderAll은 timeline(글)이 실제로 바뀐 경우에만 이 함수를 부릅니다(서명 비교).
+  //      ② '작업중' ••• 말풍선은 목록을 건드리지 않는 renderTyping()이 따로 붙였다 뗍니다.
+  //      ③ 위로 올려 옛 글을 읽는 중이면 다시 그린 뒤에도 읽던 위치를 지켜 줍니다.
   function renderChat() {
+    renderCount.chat += 1;
     var items = state.timeline.slice().sort(function (a, b) { return a.ts - b.ts; });
     var wasHidden = chatFeed.hidden;
     var nearBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight < 80;
+    var keepTop = chatFeed.scrollTop;   // 위로 올려 읽는 중이면 이 위치를 되돌려 놓습니다
     chatFeed.textContent = '';
+    typingNodes = [];                   // textContent='' 로 같이 지워졌으니 아래에서 다시 붙입니다
+    renderSig.typing = null;
 
     var lastDay = '';
     items.forEach(function (m) {
@@ -997,46 +1023,74 @@
 
     var last = items.length ? items[items.length - 1].id : null;
 
-    // 진행 중(작업중) 피클이 있으면 입력창 위에 움직이는 ••• 타이핑 말풍선을 띄웁니다.
-    // 상태가 접속 등 다른 상태로 돌아오면 다음 렌더에서 바로 사라집니다.
-    var working = state.pickles.filter(function (p) { return p.status === 'working'; });
-    working.forEach(function (p) {
-      var row = el('div', 'msg msg-typing');
-      row.setAttribute('aria-label', p.name + ' 작업 중');
+    // 목록 뒤에 '작업중' ••• 말풍선을 다시 붙입니다(목록 노드는 그대로 둡니다).
+    renderTyping();
 
-      var body = el('div', 'msg-body');
-      body.appendChild(el('span', 'msg-name', p.name));
-
-      var line = el('div', 'msg-line');
-      var bubble = el('div', 'msg-bubble typing-bubble');
-      var dots = el('span', 'typing-dots');
-      dots.setAttribute('aria-hidden', 'true');
-      dots.appendChild(el('i'));
-      dots.appendChild(el('i'));
-      dots.appendChild(el('i'));
-      bubble.appendChild(dots);
-      bubble.appendChild(el('span', 'typing-text',
-        p.name + (p.role ? ' · ' + p.role : '이(가)') + ' 처리 중…'));
-      line.appendChild(bubble);
-      body.appendChild(line);
-
-      var av = el('span', 'msg-av');
-      av.innerHTML = chatAvatar(p.name);
-      av.setAttribute('aria-hidden', 'true');
-
-      row.appendChild(av);
-      row.appendChild(body);
-      chatFeed.appendChild(row);
-    });
-    var hasAny = items.length > 0 || working.length > 0;
-    chatEmpty.hidden = hasAny;
-    chatFeed.hidden = !hasAny;
-    chatCount.textContent = items.length;
-
-    if (chatFeed.hidden) { lastChatId = last; return; }
+    if (chatFeed.hidden) { lastChatId = last; renderSig.chat = chatSignature(); return; }
     // 새 메시지가 붙었거나, 처음 화면에 나타났거나, 보고 있던 위치가 맨 아래 근처면 맨 아래로
     if (wasHidden || last !== lastChatId || nearBottom) chatFeed.scrollTop = chatFeed.scrollHeight;
+    else chatFeed.scrollTop = keepTop;   // 읽던 위치 보존 — 맨 아래로 튀지 않게
     lastChatId = last;
+    renderSig.chat = chatSignature();
+  }
+
+  // '작업중' ••• 말풍선 — 채팅 목록(renderChat)과 분리해, pickles 상태만 바뀔 때는
+  // 이 노드들만 붙였다 떼어 목록·스크롤에 전혀 손대지 않습니다.
+  function buildTypingRow(p) {
+    var row = el('div', 'msg msg-typing');
+    row.setAttribute('aria-label', p.name + ' 작업 중');
+
+    var body = el('div', 'msg-body');
+    body.appendChild(el('span', 'msg-name', p.name));
+
+    var line = el('div', 'msg-line');
+    var bubble = el('div', 'msg-bubble typing-bubble');
+    var dots = el('span', 'typing-dots');
+    dots.setAttribute('aria-hidden', 'true');
+    dots.appendChild(el('i'));
+    dots.appendChild(el('i'));
+    dots.appendChild(el('i'));
+    bubble.appendChild(dots);
+    bubble.appendChild(el('span', 'typing-text',
+      p.name + (p.role ? ' · ' + p.role : '이(가)') + ' 처리 중…'));
+    line.appendChild(bubble);
+    body.appendChild(line);
+
+    var av = el('span', 'msg-av');
+    av.innerHTML = chatAvatar(p.name);
+    av.setAttribute('aria-hidden', 'true');
+
+    row.appendChild(av);
+    row.appendChild(body);
+    return row;
+  }
+
+  // 채팅 목록·'작업중' 표시 중 하나라도 있으면 피드를 보여 주고, 둘 다 없으면 빈 안내를 띄웁니다.
+  function updateChatVisibility() {
+    var hasAny = state.timeline.length > 0 || typingNodes.length > 0;
+    chatEmpty.hidden = hasAny;
+    chatFeed.hidden = !hasAny;
+    chatCount.textContent = state.timeline.length;
+  }
+
+  function renderTyping() {
+    var sig = typingSignature();
+    if (sig === renderSig.typing) { updateChatVisibility(); return; }
+    renderCount.typing += 1;
+    renderSig.typing = sig;
+    var wasHidden = chatFeed.hidden;
+    var nearBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight < 80;
+    typingNodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    typingNodes = [];
+    state.pickles.forEach(function (p) {
+      if (p.status !== 'working') return;
+      var row = buildTypingRow(p);
+      chatFeed.appendChild(row);
+      typingNodes.push(row);
+    });
+    updateChatVisibility();
+    // 목록을 다시 그리지 않았으므로, 보고 있던 위치가 맨 아래 근처일 때만 따라 내려갑니다.
+    if (!chatFeed.hidden && (wasHidden || nearBottom)) chatFeed.scrollTop = chatFeed.scrollHeight;
   }
 
   /* ------------------------------ 채팅 입력창 (여러 줄) ------------------------------ */
@@ -1859,11 +1913,15 @@
     }
 
     function applyRemote(remote, force) {
+      // 같은 스냅숏이 다시 오면(내 PUT이 되돌아오거나 상태만 몇 초마다 반복 갱신될 때)
+      // 아무것도 다시 그리지 않습니다 — 강제 새로고침 신호라도 내용이 같으면 그릴 이유가 없습니다.
+      var rawSnap = JSON.stringify(remote);
+      if (rawSnap === lastRemoteSnapshot) return;
       var s = normalize(remote);
       if (!s) return;
       if (!force && s.updatedAt > 0 && s.updatedAt <= state.updatedAt) return;
       state = s;
-      lastRemoteSnapshot = JSON.stringify(remote);
+      lastRemoteSnapshot = rawSnap;
       suppressUntil = Date.now() + 1500;
       try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (e) {}
       renderAll();
@@ -2498,13 +2556,94 @@
 
   /* ------------------------------ 렌더 ------------------------------ */
 
+  // 문자열 하나를 짧게 요약하는 해시(djb2) — 채팅 본문이 바뀌었는지 싸게 비교합니다.
+  function sigHash(str) {
+    var h = 5381;
+    for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36) + ':' + str.length;
+  }
+
+  // 참석 카드(이름·역할·상태·색) — 모드별 문구가 달라 모드도 서명에 넣습니다.
+  function picklesSignature() {
+    var parts = [];
+    for (var i = 0; i < state.pickles.length; i++) {
+      var p = state.pickles[i];
+      parts.push(p.id + '|' + p.name + '|' + p.role + '|' + p.status + '|' + p.color);
+    }
+    return (isAi() ? 'ai#' : 'family#') + parts.join('\u0001');
+  }
+
+  // 담당 선택 목록 — 이름만 바뀌면 다시 그립니다.
+  function ownersSignature() {
+    var parts = [];
+    for (var i = 0; i < state.pickles.length; i++) parts.push(state.pickles[i].name);
+    return parts.join('\u0001');
+  }
+
+  // 대상 칩 — 이름·상태·색 + 현재 선택(모드별 안내문구도 여기서 갱신).
+  function targetsSignature() {
+    var parts = [];
+    for (var i = 0; i < state.pickles.length; i++) {
+      var p = state.pickles[i];
+      parts.push(p.id + '|' + p.name + '|' + p.status + '|' + p.color);
+    }
+    return (isAi() ? 'ai#' : 'family#') + (targetName || '') + '#' + parts.join('\u0001');
+  }
+
+  // 일감/안건 목록 — 제목·완료·담당·종류 + 현재 필터·모드.
+  function itemsSignature() {
+    var parts = [];
+    for (var i = 0; i < state.items.length; i++) {
+      var it = state.items[i];
+      parts.push(it.id + '|' + it.ts + '|' + (it.done ? 1 : 0) + '|' + it.type + '|' + it.owner + '|' + sigHash(it.title));
+    }
+    return (isAi() ? 'ai#' : 'family#') + filter + '#' + parts.join('\u0001');
+  }
+
+  // 채팅 목록에 영향을 주는 것: timeline 내용 + 발신자 아바타 색(피클 색).
+  // 사진(data URL)은 길이만 비교해 몇 초마다 수백 KB를 훑지 않게 합니다.
+  function chatSignature() {
+    var t = state.timeline;
+    var parts = [String(t.length)];
+    for (var i = 0; i < t.length; i++) {
+      var m = t[i];
+      parts.push(m.id + '|' + m.ts + '|' + m.who + '|' + m.kind + '|' + (m.image ? m.image.length : 0) + '|' + sigHash(m.text));
+    }
+    for (var j = 0; j < state.pickles.length; j++) {
+      var p = state.pickles[j];
+      parts.push('p:' + p.name + '|' + p.color);
+    }
+    return parts.join('\u0001');
+  }
+
+  // '작업중' ••• 표시에 영향을 주는 것: 작업중인 피클과 그 이름·역할·색.
+  function typingSignature() {
+    var parts = [];
+    for (var i = 0; i < state.pickles.length; i++) {
+      var p = state.pickles[i];
+      if (p.status === 'working') parts.push(p.name + '|' + (p.role || '') + '|' + p.color);
+    }
+    return parts.join('\u0001');
+  }
+
+  // 사단 현황 카운터(접속·작업중·한도소진·중단·미완료 일감).
+  function aiSummarySignature() {
+    var counts = { online: 0, working: 0, exhausted: 0, offline: 0 };
+    state.pickles.forEach(function (p) { counts[normalizeStatus(p.status)] += 1; });
+    var open = state.items.filter(function (it) { return !it.done; }).length;
+    return (isAi() ? 'ai' : 'family') + '|' + counts.online + ',' + counts.working + ',' + counts.exhausted + ',' + counts.offline + '|' + open;
+  }
+
   function renderAll() {
-    renderAttend();
-    renderTargets();   // 주기적 재렌더에서는 대상 칩 스크롤 위치만 보존합니다(화면을 되돌리지 않음)
-    renderOwnerSelect();
-    renderItems();
-    renderChat();
-    renderAiSummary();
+    // 관제실처럼 몇 초마다 원격 갱신이 들어오는 방에서, 바뀌지 않은 영역(특히 채팅 목록)을
+    // 다시 그려 화면이 깜빡이던 문제를 막습니다 — 서명이 바뀐 영역만 그립니다.
+    if (renderSig.attend !== picklesSignature()) renderAttend();
+    if (renderSig.targets !== targetsSignature()) renderTargets();   // 주기적 재렌더에서는 대상 칩 스크롤 위치만 보존합니다
+    if (renderSig.owner !== ownersSignature()) renderOwnerSelect();
+    if (renderSig.items !== itemsSignature()) renderItems();
+    if (renderSig.chat !== chatSignature()) renderChat();
+    else renderTyping();   // 글은 그대로, '작업중' ••• 표시만 갱신
+    if (renderSig.ai !== aiSummarySignature()) renderAiSummary();
     updateSummaryVisibility();
   }
 
@@ -2617,8 +2756,23 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129i',
+    version: '20261129j',
     ready: true,
+    // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
+    renders: function () {
+      var f = $('#chatFeed');
+      return {
+        chat: renderCount.chat,
+        attend: renderCount.attend,
+        items: renderCount.items,
+        typing: renderCount.typing,
+        feedNodes: f ? f.children.length : 0,
+        typingNodes: f ? f.querySelectorAll('.msg-typing').length : 0,
+        scrollTop: f ? Math.round(f.scrollTop) : 0,
+        scrollHeight: f ? f.scrollHeight : 0,
+        emptyHidden: !!(chatEmpty && chatEmpty.hidden)
+      };
+    },
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
     summaryVisible: function () { var s = $('#aiSummary'); return !!(s && !s.hidden); },
