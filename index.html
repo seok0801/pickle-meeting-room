@@ -7,7 +7,7 @@
 <meta name="description" content="귀여운 피클들이 함께 모여 회의하는 합동 회의실. 출석 보드, 회의 안건·할 일, 실시간 말풍선 채팅방. AI 사단 통합 관제실 모드 포함.">
 <meta name="theme-color" content="#FFD84D">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=20261129c">
+<link rel="stylesheet" href="styles.css?v=20261129d">
 <script>
 /* 화면 검증용 최소 오류 기록 — 오류 메시지만 html[data-js-errors]에 모읍니다(데이터·비밀값 없음). */
 (function () {
@@ -87,6 +87,9 @@
       <span class="sync-chip" id="syncChip" data-state="local" title="실시간 동기화 상태">
         <span class="dot" aria-hidden="true"></span><span id="syncChipText">연결 중</span>
       </span>
+
+      <!-- 배포 직후 옛 app.js가 캐시돼 있으면(Enter 동작 등이 예전 그대로면) 뜨는 칩 — 누르면 새로고침 -->
+      <button type="button" class="sync-chip version-chip" id="versionChip" hidden>새 버전 · 새로고침</button>
     </div>
   </header>
 
@@ -323,6 +326,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261129c"></script>
+<script src="app.js?v=20261129d"></script>
 </body>
 </html>

@@ -2559,7 +2559,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129c',
+    version: '20261129d',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
@@ -2663,4 +2663,41 @@
       };
     }
   };
+
+  /* ------------------------------ 배포 버전 감시 ------------------------------ */
+
+  // 배포해도 브라우저가 옛 index.html·app.js를 캐시해 두면 화면은 예전 동작 그대로일 수 있습니다
+  // (예: Enter가 전송이 아니라 줄바꿈이던 버전). 서버의 version.json을 캐시 없이 읽어
+  // 지금 실행 중인 버전과 다르면 상단에 '새 버전' 칩을 띄워, 한 번 눌러 새로고침하게 합니다.
+  (function watchDeploy() {
+    var mine = window.__PMR && window.__PMR.version;
+    var chip = $('#versionChip');
+    var seen = '';
+    if (!mine || !chip) return;
+
+    function check() {
+      fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (!j || !j.version) return;
+          seen = String(j.version);
+          chip.hidden = seen === mine;
+          if (!chip.hidden) chip.title = '새 버전(' + seen + ')이 배포됐어요 — 눌러서 새로고침';
+        })
+        .catch(function () { /* 오프라인 등은 조용히 넘어갑니다 */ });
+    }
+
+    chip.addEventListener('click', function () {
+      var u = new URL(window.location.href);
+      u.searchParams.set('_r', String(Date.now()).slice(-7));
+      window.location.replace(u.toString());
+    });
+
+    window.__PMR.deploy = function () {
+      return { mine: mine, seen: seen, stale: !!seen && seen !== mine, chipVisible: !chip.hidden };
+    };
+    check();
+    setInterval(check, 600000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+  })();
 })();

@@ -172,6 +172,17 @@ html.is-kb .dock { display: none !important; }
 
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 
+/* 배포 직후 옛 app.js가 캐시돼 있을 때 상단에 뜨는 '새 버전 · 새로고침' 칩 */
+.version-chip {
+  cursor: pointer;
+  font-family: inherit;
+  color: #7A3E00;
+  border-color: #F5D59B;
+  background: #FFF8E8;
+}
+.version-chip:hover { background: #FFF1D6; }
+.version-chip:active { transform: translateY(1px); }
+
 /* ---------- room chip (현재 접속 중인 회의실) ---------- */
 .room-chip {
   display: inline-flex;
