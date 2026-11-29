@@ -821,12 +821,14 @@
   }
 
   function nudgeTargets(dir) {
-    if (!pickTargetChips || !targetOverflow()) return;
+    if (!pickTargetChips) return;
+    var max = targetOverflow();
+    if (max <= 0) return;
     var step = Math.max(140, Math.round(pickTargetChips.clientWidth * 0.8)) * dir;
-    if (pickTargetChips.scrollBy) {
-      try { pickTargetChips.scrollBy({ left: step, behavior: 'smooth' }); return; } catch (e) {}
-    }
-    pickTargetChips.scrollLeft += step;
+    // 목록이 자주 다시 그려지는 관제실에서는 부드러운 이동이 중간에 취소되어 위치가 사라질 수 있어
+    // 한 번에 정확히 옮기고 바로 화살표 상태를 다시 계산합니다.
+    pickTargetChips.scrollLeft = Math.max(0, Math.min(max, pickTargetChips.scrollLeft + step));
+    updateTargetNav();
   }
 
   (function wireTargetNav() {
@@ -2615,7 +2617,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129g',
+    version: '20261129h',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
