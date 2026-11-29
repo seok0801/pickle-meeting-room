@@ -1134,6 +1134,7 @@
     var tokenEnd = -1;
     var opened = false;
     var touchedAt = 0;
+    var lastTokenStart = -1;
 
     function input() { return $('#chatText'); }
 
@@ -1213,6 +1214,9 @@
       tokenStart = tok.start;
       tokenEnd = tok.end;
       items = found;
+      // 새 '@'를 치면 항상 첫 항목부터 골라지게 합니다(직접 타이핑한 검색어가 바뀔 때만 유지).
+      if (tok.start !== lastTokenStart) active = 0;
+      lastTokenStart = tok.start;
       if (active >= items.length) active = 0;
       opened = true;
       pop.hidden = false;
@@ -1239,6 +1243,8 @@
     // 키보드 — 팝업이 떠 있을 때만 가로챕니다.
     function handleKey(e) {
       if (!opened || !items.length) return false;
+      // 한글 입력기(IME)가 조합 중인 키(방향키로 후보 고르기 포함)는 건드리지 않습니다.
+      if (e.isComposing || e.keyCode === 229) return false;
       var key = e.key;
       if (key === 'Escape') { e.preventDefault(); hide(); return true; }
       if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -1250,7 +1256,6 @@
         return true;
       }
       if (key === 'Enter' || key === 'Tab') {
-        if (e.isComposing || e.keyCode === 229) return false;   // 한글 조합 확정 Enter는 그대로 둡니다
         e.preventDefault();
         choose(active);
         return true;
@@ -2554,7 +2559,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129b',
+    version: '20261129c',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
