@@ -1558,6 +1558,8 @@
     var pollTimer = null;
     var pushTimer = null;
     var suppressUntil = 0;
+    // 마지막으로 원격에서 받아 반영한 스냅숏 — 폴링에서 내용 변경(updatedAt 미갱신)을 가려내는 데 씁니다.
+    var lastRemoteSnapshot = '';
 
     // rooms/<방 ID>/<초대 키> — 초대 키가 경로에 들어 있어야만 규칙을 통과합니다.
     function endpoint() {
@@ -1594,6 +1596,7 @@
       if (ctrl) { try { ctrl.abort(); } catch (e) {} ctrl = null; }
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
+      if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
     }
 
     function applyRemote(remote, force) {
@@ -1601,6 +1604,7 @@
       if (!s) return;
       if (!force && s.updatedAt > 0 && s.updatedAt <= state.updatedAt) return;
       state = s;
+      lastRemoteSnapshot = JSON.stringify(remote);
       suppressUntil = Date.now() + 1500;
       try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (e) {}
       renderAll();
@@ -1628,6 +1632,41 @@
       });
     }
 
+    // /timeline/28 처럼 하위 경로만 바뀐 이벤트는 방 전체 스냅숏을 다시 받아 반영합니다.
+    // 루트 updatedAt이 그대로인 채로 한 줄만 PUT되면 applyRemote의 시각 비교에 막히기 때문입니다.
+    // 연속 이벤트는 한 번의 fetch로 합치되(디바운스), 첫 이벤트는 다음 틱에 지체 없이 바로 읽습니다.
+    var refreshTimer = null;
+    var refreshBusy = false;
+    var refreshAgain = false;
+
+    function runRefresh() {
+      if (refreshBusy) { refreshAgain = true; return; }
+      if (!cfg.url || !cfg.room || !cfg.key) return;
+      // 아직 올리지 않은 내 편집이 있으면 그것부터 올린 뒤에 읽습니다(원격 스냅숏에 덮여 사라지지 않게).
+      if (pushTimer) { refreshAgain = true; setTimeout(runRefresh, 400); return; }
+      refreshBusy = true;
+      fetch(endpoint(), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('refresh ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        if (data) applyRemote(data, true);
+      }).catch(function () {
+        /* 다음 이벤트나 5초 폴링이 다시 읽습니다 */
+      }).then(function () {
+        refreshBusy = false;
+        if (refreshAgain) { refreshAgain = false; runRefresh(); }
+      });
+    }
+
+    function requestRefresh() {
+      if (refreshBusy) { refreshAgain = true; return; }
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(function () {
+        refreshTimer = null;
+        runRefresh();
+      }, 0);
+    }
+
     function handleEvent(raw) {
       var evName = 'message';
       var dataLines = [];
@@ -1638,14 +1677,34 @@
       if (evName === 'keep-alive' || !dataLines.length) return;
       var payload;
       try { payload = JSON.parse(dataLines.join('\n')); } catch (e) { return; }
-      if (evName === 'put' && payload && payload.path === '/' && payload.data) {
-        applyRemote(payload.data);
-      } else if (evName === 'put' && payload && payload.data === null) {
-        // 원격이 비어 있음 → 현재 상태를 올린다
-        push(true);
-      } else if (evName === 'patch' && payload && payload.data) {
-        var merged = normalize(Object.assign({}, state, payload.data));
-        if (merged) applyRemote(merged);
+      if (!payload || typeof payload !== 'object') return;
+      var path = typeof payload.path === 'string' ? payload.path : '/';
+
+      if (evName === 'put') {
+        if (path === '/' || path === '') {
+          // 방 전체가 통째로 바뀐 경우
+          if (payload.data) applyRemote(payload.data);
+          // 원격이 비어 있음 → 현재 상태를 올린다
+          else push(true);
+          return;
+        }
+        // 하위 경로(/timeline/...·/items/...·/pickles/...·/updatedAt)만 바뀐 경우 —
+        // 외부 AI가 메시지 한 줄만 PUT할 때 여기로 들어옵니다. data가 null이어도
+        // 방 전체가 비워진 것이 아니므로 push하지 않고 방 전체를 다시 읽습니다.
+        requestRefresh();
+        return;
+      }
+
+      if (evName === 'patch') {
+        if (path === '/' || path === '') {
+          if (payload.data) {
+            // patch는 updatedAt을 함께 올린다는 보장이 없으므로 병합 결과를 force로 반영합니다.
+            var merged = normalize(Object.assign({}, state, payload.data));
+            if (merged) applyRemote(merged, true);
+          }
+          return;
+        }
+        requestRefresh();
       }
     }
 
@@ -1702,7 +1761,11 @@
           if (!r.ok) { chip('error', '동기화 오류 (' + r.status + ')'); return; }
           var data = await r.json();
           if (data) {
-            applyRemote(data);
+            if (pushTimer) return;   // 아직 올리지 않은 내 편집이 있으면 이번 주기는 건너뜁니다
+            // 하위 경로만 바뀌어 루트 updatedAt이 그대로인 경우도 있으므로,
+            // 내용이 달라졌으면 force로 반영합니다.
+            var changed = lastRemoteSnapshot && JSON.stringify(data) !== lastRemoteSnapshot;
+            applyRemote(data, !!changed);
             chip('online', '동기화 중(폴링)', 'poll');
           } else {
             push(true);
@@ -1746,7 +1809,16 @@
 
     function push(force) {
       if (!cfg.url || !cfg.room || !cfg.key) return;
-      if (!force && Date.now() < suppressUntil) return;
+      if (!force && Date.now() < suppressUntil) {
+        // 방금 원격 스냅숏을 받은 직후입니다. 보내지 않고 버리면 내 편집이 사라지므로,
+        // 억제가 풀린 뒤에 올리도록 미뤄 둡니다.
+        if (pushTimer) clearTimeout(pushTimer);
+        pushTimer = setTimeout(function () {
+          pushTimer = null;
+          send();
+        }, Math.max(50, suppressUntil - Date.now() + 50));
+        return;
+      }
       if (pushTimer) clearTimeout(pushTimer);
       pushTimer = setTimeout(function () {
         pushTimer = null;
@@ -2286,7 +2358,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261128z7',
+    version: '20261129a',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
@@ -2362,6 +2434,19 @@
           }
           return out;
         })()
+      };
+    },
+    // 실시간 동기화 상태(비밀값 없음) — 배포 검증에서 SSE 연결·하위 경로 반영을 확인합니다.
+    sync: function () {
+      var sse = $('#aiSse');
+      var last = state.timeline.length ? state.timeline[state.timeline.length - 1] : null;
+      return {
+        chip: sse ? sse.dataset.state : null,
+        text: $('#aiSseText') ? $('#aiSseText').textContent : '',
+        updatedAt: state.updatedAt,
+        timeline: state.timeline.length,
+        lastWho: last ? String(last.who) : '',
+        lastText: last ? String(last.text).slice(0, 80) : ''
       };
     },
     refresh: refreshNow,
