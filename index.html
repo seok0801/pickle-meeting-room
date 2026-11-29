@@ -7,7 +7,7 @@
 <meta name="description" content="귀여운 피클들이 함께 모여 회의하는 합동 회의실. 출석 보드, 회의 안건·할 일, 실시간 말풍선 채팅방. AI 사단 통합 관제실 모드 포함.">
 <meta name="theme-color" content="#FFD84D">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=20261129e">
+<link rel="stylesheet" href="styles.css?v=20261129f">
 <script>
 /* 화면 검증용 최소 오류 기록 — 오류 메시지만 html[data-js-errors]에 모읍니다(데이터·비밀값 없음). */
 (function () {
@@ -108,7 +108,11 @@
       <!-- 대상 지정 칩 — 고른 피클에게 보내면 말머리에 @이름이 붙습니다 -->
       <div class="target-bar" id="targetBar">
         <span class="target-label" aria-hidden="true">대상</span>
+        <!-- PC 웹에는 터치 스와이프가 없고 스크롤바도 숨겨 두어 오른쪽 피클이 가려집니다.
+             넘길 내용이 있을 때만 좌·우 화살표가 보이고, 마우스 휠은 가로 스크롤로 바뀝니다. -->
+        <button type="button" class="target-nav" id="targetPrev" aria-label="앞쪽 대상 보기" aria-controls="targetChips" title="앞쪽 대상 보기">‹</button>
         <div class="target-chips" id="targetChips" role="group" aria-label="메시지 지시 대상 선택"></div>
+        <button type="button" class="target-nav" id="targetNext" aria-label="뒤쪽 대상 보기" aria-controls="targetChips" title="뒤쪽 대상 보기">›</button>
       </div>
 
       <!-- 첨부 사진 미리보기 칩 — 붙여넣기·선택하면 입력창 위에 뜨고 ×로 뺍니다 -->
@@ -326,6 +330,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261129e"></script>
+<script src="app.js?v=20261129f"></script>
 </body>
 </html>

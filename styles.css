@@ -1202,6 +1202,34 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   -webkit-overflow-scrolling: touch;
 }
 .target-chips::-webkit-scrollbar { display: none; }
+
+/* 대상 칩 바 좌·우 화살표 — PC 웹에는 터치 스와이프가 없어 가려진 칩으로 넘길 수 없습니다.
+   넘길 내용이 있을 때만 보이고(visibility), 자리는 늘 잡아 두어 칩 폭이 흔들리지 않습니다. */
+.target-nav {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.target-bar.can-scroll .target-nav { visibility: visible; }
+.target-nav:hover { background: #FFF7DF; border-color: #E6CF97; }
+.target-nav:active { transform: translateY(1px); }
+.target-nav[disabled] { opacity: .3; cursor: default; }
+.target-nav[disabled]:hover { background: #fff; border-color: var(--line-2); }
 .target-chip {
   flex: 0 0 auto;
   display: inline-flex;

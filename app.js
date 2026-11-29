@@ -757,6 +757,7 @@
         wrap.scrollLeft = Math.max(0, left - 10);
       }
     }
+    requestAnimationFrame(updateTargetNav);
     renderTargetState();
   }
 
@@ -794,6 +795,56 @@
       if (input) input.focus();
     });
   }
+
+  // 대상 칩 바 가로 이동 — PC 웹에는 터치 스와이프가 없고 스크롤바도 숨겨 두어
+  // 오른쪽에 가려진 피클(관제실의 특허워치 등)을 고를 수 없었습니다.
+  // ① 마우스 세로 휠을 가로 스크롤로 바꾸고 ② 넘길 내용이 있을 때만 좌·우 화살표를 보입니다.
+  function targetOverflow() {
+    if (!pickTargetChips) return 0;
+    return pickTargetChips.scrollWidth - pickTargetChips.clientWidth;
+  }
+
+  function updateTargetNav() {
+    if (!pickTargetChips) return;
+    var bar = $('#targetBar');
+    var prev = $('#targetPrev');
+    var next = $('#targetNext');
+    var max = targetOverflow();
+    var canScroll = max > 2;
+    if (bar) bar.classList.toggle('can-scroll', canScroll);
+    if (prev) prev.disabled = !canScroll || pickTargetChips.scrollLeft <= 2;
+    if (next) next.disabled = !canScroll || pickTargetChips.scrollLeft >= max - 2;
+  }
+
+  function nudgeTargets(dir) {
+    if (!pickTargetChips || !targetOverflow()) return;
+    var step = Math.max(140, Math.round(pickTargetChips.clientWidth * 0.8)) * dir;
+    if (pickTargetChips.scrollBy) {
+      try { pickTargetChips.scrollBy({ left: step, behavior: 'smooth' }); return; } catch (e) {}
+    }
+    pickTargetChips.scrollLeft += step;
+  }
+
+  (function wireTargetNav() {
+    var prev = $('#targetPrev');
+    var next = $('#targetNext');
+    if (prev) prev.addEventListener('click', function () { nudgeTargets(-1); });
+    if (next) next.addEventListener('click', function () { nudgeTargets(1); });
+    if (!pickTargetChips) return;
+    // 세로 휠 → 가로 스크롤 (넘길 게 없으면 페이지 스크롤을 그대로 둡니다)
+    pickTargetChips.addEventListener('wheel', function (e) {
+      if (!targetOverflow()) return;
+      var dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!dx) return;
+      e.preventDefault();
+      pickTargetChips.scrollLeft += dx;
+    }, { passive: false });
+    pickTargetChips.addEventListener('scroll', updateTargetNav);
+    window.addEventListener('resize', updateTargetNav);
+    // 목록이 바뀌거나 폰트가 늦게 로드되면 폭이 달라지므로 다시 계산합니다.
+    setTimeout(updateTargetNav, 60);
+    setTimeout(updateTargetNav, 600);
+  })();
 
   // "@이름 …"으로 시작하면 @이름을 컬러 배지로 분리해 그립니다.
   function fillBubble(bubble, text) {
@@ -1444,6 +1495,7 @@
       renderChat();
       autoResize();
       requestAnimationFrame(function () { chatFeed.scrollTop = chatFeed.scrollHeight; });
+      requestAnimationFrame(updateTargetNav);   // 숨겨 있던 동안 계산된 0폭 보정
       if (focusInput) {
         var box = $('#chatText');
         if (box) box.focus();
@@ -2559,7 +2611,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129e',
+    version: '20261129f',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
@@ -2652,6 +2704,28 @@
     },
     // @ 멘션 자동완성 상태(비밀값 없음) — 배포 검증에서 팝업 목록·선택 결과 확인용
     mention: function () { return Mention.state(); },
+    // 대상 칩 바 상태(비밀값 없음) — 가로 넘김·화살표 노출·현재 대상 검증용
+    targets: function () {
+      var w = pickTargetChips;
+      if (!w) return null;
+      var names = [];
+      for (var i = 0; i < w.children.length; i++) names.push(w.children[i].dataset.target || '전체');
+      var act = w.querySelector('.target-chip.is-active');
+      var prev = $('#targetPrev');
+      var next = $('#targetNext');
+      return {
+        names: names,
+        count: names.length,
+        active: act ? (act.dataset.target || '') : null,
+        scrollLeft: Math.round(w.scrollLeft),
+        scrollWidth: w.scrollWidth,
+        clientWidth: w.clientWidth,
+        canScroll: w.scrollWidth > w.clientWidth + 1,
+        arrowShown: !!(prev && window.getComputedStyle(prev).visibility === 'visible'),
+        prevDisabled: prev ? !!prev.disabled : null,
+        nextDisabled: next ? !!next.disabled : null
+      };
+    },
     refresh: refreshNow,
     lastRefreshAt: function () { return lastRefreshAt; },
     ptr: function () {
