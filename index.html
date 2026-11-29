@@ -7,7 +7,7 @@
 <meta name="description" content="귀여운 피클들이 함께 모여 회의하는 합동 회의실. 출석 보드, 회의 안건·할 일, 실시간 말풍선 채팅방. AI 사단 통합 관제실 모드 포함.">
 <meta name="theme-color" content="#FFD84D">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=20261129a">
+<link rel="stylesheet" href="styles.css?v=20261129b">
 <script>
 /* 화면 검증용 최소 오류 기록 — 오류 메시지만 html[data-js-errors]에 모읍니다(데이터·비밀값 없음). */
 (function () {
@@ -114,6 +114,10 @@
         <span class="photo-chip-text" id="photoChipText">사진</span>
         <button type="button" class="photo-chip-x" id="photoChipRemove" aria-label="첨부한 사진 빼기" title="첨부한 사진 빼기">×</button>
       </div>
+
+      <!-- @ 멘션 자동완성 — 입력창에 @ 또는 @검색어를 치면 방 참여자(피클) 목록이 여기 뜹니다.
+           입력창과 같은 흐름(플로우)에 두어 iOS 키보드가 올라와도 가려지지 않습니다. -->
+      <div class="mention-pop" id="mentionPop" role="listbox" aria-label="참여자 멘션" hidden></div>
 
       <!-- iOS 폼 이동 바(^ v ✓) 억제: 입력 영역을 <form>이 아닌 div로 두어 WebKit이 폼 컨트롤 사이를
            탐색하지 않게 합니다. 전송은 버튼 click과 Enter 키가 sendChat()을 직접 부릅니다. -->
@@ -319,6 +323,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261129a"></script>
+<script src="app.js?v=20261129b"></script>
 </body>
 </html>

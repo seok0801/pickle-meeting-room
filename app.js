@@ -1094,6 +1094,8 @@
     // Enter는 전송, Shift+Enter는 줄바꿈.
     // 한글 입력기(IME)가 조합을 마무리하는 Enter(조합 중 · keyCode 229)로는 절대 전송하지 않습니다.
     input.addEventListener('keydown', function (e) {
+      // @ 멘션 팝업이 떠 있으면 ↑↓·Enter/Tab·Esc를 그 팝업이 먼저 처리합니다(Enter가 전송으로 새지 않게).
+      if (typeof Mention !== 'undefined' && Mention.handleKey(e)) return;
       if (e.key !== 'Enter' || e.shiftKey) return;
       if (e.isComposing || e.keyCode === 229 || composing || Date.now() - composedAt < 40) return;
       // 글자 수 상한을 넘은 채로 Enter를 치면 잘리지 않게 먼저 막고 알려 줍니다.
@@ -1119,6 +1121,199 @@
     autoResize();
   }
   wireComposer();
+
+  /* ------------------------------ @ 멘션 자동완성 ------------------------------ */
+
+  // 텔레그램처럼 입력창에 @ 또는 @검색어를 치면 방 참여자(피클) 목록이 입력창 바로 위에 뜹니다.
+  // 터치(탭)와 키보드(↑↓ 이동 · Enter/Tab 선택 · Esc 닫기) 모두 지원합니다.
+  var Mention = (function () {
+    var pop = $('#mentionPop');
+    var items = [];
+    var active = 0;
+    var tokenStart = -1;
+    var tokenEnd = -1;
+    var opened = false;
+    var touchedAt = 0;
+
+    function input() { return $('#chatText'); }
+
+    function hide() {
+      opened = false;
+      items = [];
+      tokenStart = -1;
+      tokenEnd = -1;
+      if (pop) { pop.hidden = true; pop.textContent = ''; }
+    }
+
+    // 커서 앞의 '@검색어'를 찾습니다. 단어 안의 @(이메일 등)은 건드리지 않습니다.
+    function tokenAt(node) {
+      var pos = typeof node.selectionStart === 'number' ? node.selectionStart : -1;
+      if (pos < 0) return null;
+      var before = String(node.value || '').slice(0, pos);
+      var at = before.lastIndexOf('@');
+      if (at < 0) return null;
+      if (at > 0 && !/\s/.test(before.charAt(at - 1))) return null;
+      var q = before.slice(at + 1);
+      if (/[\s@]/.test(q) || q.length > 20) return null;
+      return { start: at, end: pos, query: q };
+    }
+
+    // 앞에서 시작하는 이름을 먼저, 그다음 이름 중간에 포함된 것을 보입니다.
+    function matches(query) {
+      var q = String(query || '').toLowerCase();
+      var starts = [];
+      var contains = [];
+      orderedPickles().forEach(function (p) {
+        if (!p || !p.name) return;
+        var low = String(p.name).toLowerCase();
+        if (!q || low.indexOf(q) === 0) starts.push(p);
+        else if (low.indexOf(q) > 0) contains.push(p);
+      });
+      return starts.concat(contains).slice(0, 8);
+    }
+
+    function paint() {
+      if (!pop) return;
+      pop.textContent = '';
+      items.forEach(function (p, i) {
+        var b = el('button', 'mention-item' + (i === active ? ' is-active' : ''), '');
+        b.type = 'button';
+        b.dataset.name = p.name;
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', i === active ? 'true' : 'false');
+        var dot = el('span', 'mention-dot', '');
+        dot.style.background = statusColor(p.status);
+        dot.style.boxShadow = '0 0 0 1.5px ' + colorOf(p).ear;
+        b.appendChild(dot);
+        b.appendChild(el('span', 'mention-name', '@' + p.name));
+        b.appendChild(el('span', 'mention-role', p.role || statusLabel(p.status)));
+        pop.appendChild(b);
+      });
+    }
+
+    // 키보드로 옮긴 항목이 목록 밖이면 보이게 맞춥니다.
+    function scrollActive() {
+      if (!pop) return;
+      var n = pop.children[active];
+      if (!n) return;
+      var top = n.offsetTop;
+      var bottom = top + n.offsetHeight;
+      if (top < pop.scrollTop) pop.scrollTop = top - 4;
+      else if (bottom > pop.scrollTop + pop.clientHeight) pop.scrollTop = bottom - pop.clientHeight + 4;
+    }
+
+    function update() {
+      var node = input();
+      if (!node || !pop) return;
+      if (document.activeElement !== node) { hide(); return; }
+      var tok = tokenAt(node);
+      if (!tok) { hide(); return; }
+      var found = matches(tok.query);
+      if (!found.length) { hide(); return; }
+      tokenStart = tok.start;
+      tokenEnd = tok.end;
+      items = found;
+      if (active >= items.length) active = 0;
+      opened = true;
+      pop.hidden = false;
+      paint();
+      scrollActive();
+    }
+
+    function choose(idx) {
+      var node = input();
+      var p = items[idx];
+      if (!node || !p || tokenStart < 0) return;
+      var v = String(node.value || '');
+      var insert = '@' + p.name + ' ';
+      var before = v.slice(0, tokenStart);
+      var after = v.slice(tokenEnd);
+      node.value = before + insert + after;
+      var caret = before.length + insert.length;
+      try { node.setSelectionRange(caret, caret); } catch (e) {}
+      hide();
+      autoResize();
+      try { node.focus(); } catch (e) {}
+    }
+
+    // 키보드 — 팝업이 떠 있을 때만 가로챕니다.
+    function handleKey(e) {
+      if (!opened || !items.length) return false;
+      var key = e.key;
+      if (key === 'Escape') { e.preventDefault(); hide(); return true; }
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
+        e.preventDefault();
+        var step = key === 'ArrowDown' ? 1 : items.length - 1;
+        active = (active + step) % items.length;
+        paint();
+        scrollActive();
+        return true;
+      }
+      if (key === 'Enter' || key === 'Tab') {
+        if (e.isComposing || e.keyCode === 229) return false;   // 한글 조합 확정 Enter는 그대로 둡니다
+        e.preventDefault();
+        choose(active);
+        return true;
+      }
+      return false;
+    }
+
+    // 터치·마우스 — 포인터가 내려오는 순간 선택하고 기본 동작(포커스 이동)을 막아,
+    // iOS에서 키보드가 내려가며 팝업이 사라지기 전에 입력이 끝나게 합니다.
+    function pick(ev) {
+      var n = ev.target;
+      while (n && n !== pop && !(n.classList && n.classList.contains('mention-item'))) n = n.parentNode;
+      if (!n || n === pop) return;
+      ev.preventDefault();
+      touchedAt = Date.now();
+      var idx = -1;
+      for (var i = 0; i < items.length; i++) { if (items[i].name === n.dataset.name) { idx = i; break; } }
+      if (idx >= 0) choose(idx);
+    }
+
+    if (pop) {
+      pop.addEventListener('pointerdown', pick);
+      pop.addEventListener('touchstart', pick, { passive: false });
+      pop.addEventListener('click', function (ev) {
+        if (Date.now() - touchedAt < 700) { ev.preventDefault(); return; }   // pointerdown과 중복 처리 방지
+        pick(ev);
+      });
+    }
+
+    (function wire() {
+      var node = input();
+      if (!node) return;
+      node.addEventListener('input', update);
+      node.addEventListener('click', update);
+      node.addEventListener('keyup', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Escape') return;
+        update();
+      });
+      node.addEventListener('blur', function () {
+        // 탭 선택은 pointerdown에서 기본 동작을 막아 포커스를 지킵니다 — 정말 벗어날 때만 닫습니다.
+        setTimeout(function () {
+          if (document.activeElement !== node) hide();
+        }, 150);
+      });
+    })();
+
+    return {
+      isOpen: function () { return opened; },
+      handleKey: handleKey,
+      update: update,
+      close: hide,
+      // 검증용 — 지금 팝업에 보이는 이름 목록(비밀값 없음)
+      state: function () {
+        return {
+          open: opened,
+          count: items.length,
+          active: active,
+          names: items.map(function (p) { return p.name; })
+        };
+      }
+    };
+  })();
 
   (function wirePhoto() {
     var btn = $('#btnPhoto');
@@ -1153,6 +1348,7 @@
     // 사진만 보낼 때도 RTDB 규칙(text 필수)을 통과하도록 안내 문구를 넣습니다.
     addLine('나', withTarget(text || '📷 사진'), 'note', image);
     input.value = '';
+    if (typeof Mention !== 'undefined') Mention.close();
     setPendingImage('', '');
     resetComposerHeight();
     save();
@@ -2358,7 +2554,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261129a',
+    version: '20261129b',
     ready: true,
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
@@ -2449,6 +2645,8 @@
         lastText: last ? String(last.text).slice(0, 80) : ''
       };
     },
+    // @ 멘션 자동완성 상태(비밀값 없음) — 배포 검증에서 팝업 목록·선택 결과 확인용
+    mention: function () { return Mention.state(); },
     refresh: refreshNow,
     lastRefreshAt: function () { return lastRefreshAt; },
     ptr: function () {
