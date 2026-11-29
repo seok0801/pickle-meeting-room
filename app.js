@@ -1320,8 +1320,22 @@
       chatFeed.addEventListener(ev, cancelJump, { passive: true });
     });
   }
-  window.addEventListener('resize', updateChatJump);
   window.addEventListener('orientationchange', function () { setTimeout(updateChatJump, 120); });
+
+  // 창 크기가 바뀌면 resize 이벤트가 레이아웃 갱신 전에 오는 경우가 있어(피드 높이가 아직 옛 값),
+  // 한 박자 뒤 한 번 더 재고, 피드 높이 변화는 ResizeObserver로도 잡습니다.
+  var jumpLater = null;
+  function updateChatJumpSoon() {
+    updateChatJump();
+    clearTimeout(jumpLater);
+    jumpLater = setTimeout(updateChatJump, 160);
+  }
+  window.addEventListener('resize', updateChatJumpSoon);
+  if (chatFeed && typeof ResizeObserver === 'function') {
+    try {
+      new ResizeObserver(function () { updateChatJump(); }).observe(chatFeed);
+    } catch (e) { /* 미지원 브라우저는 resize·각 호출부 갱신으로 충분합니다 */ }
+  }
 
   /* ------------------------------ 채팅 입력창 (여러 줄) ------------------------------ */
 
@@ -3071,7 +3085,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261130e',
+    version: '20261130f',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
