@@ -746,6 +746,66 @@ input:focus, select:focus, textarea:focus {
   min-height: 0;
   max-height: none;
 }
+
+/* ---------- 맨 아래로 스크롤(↓) — 위로 올려 읽는 동안만 피드 우측 하단에 뜨는 버튼 ---------- */
+.chat-feed-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.chat-feed-wrap[hidden] { display: none; }
+.chat-feed-wrap > .chat-feed { flex: 1 1 auto; min-height: 0; }
+
+.chat-jump {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: rgba(255, 253, 246, .95);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.01em;
+  cursor: pointer;
+  box-shadow: 0 5px 16px rgba(120, 96, 40, .18), 0 1px 0 rgba(255, 255, 255, .75) inset;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform .14s ease, background-color .14s ease, color .14s ease;
+}
+.chat-jump[hidden] { display: none; }
+.chat-jump:hover { background: #FFFDF6; color: var(--ink); }
+.chat-jump:active { transform: scale(.94); }
+.chat-jump:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.chat-jump svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.chat-jump-new {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.chat-jump-new[hidden] { display: none; }
 .panel-chat .chat-empty {
   flex: 1 1 auto;
   display: grid;
@@ -1946,6 +2006,7 @@ body[data-mode="ai"] .attend-item.is-deputy { border-color: #A96A16; box-shadow:
   .panel-chat { padding: 0; }
   .panel-chat .panel-head { padding: 8px 22px 7px; }
   .chat-feed { padding: 18px 22px 20px; }
+  .chat-jump { right: 20px; bottom: 14px; }
   .chat-form { padding: 10px 18px 12px; }
   .target-bar { padding: 6px 18px 1px; }
   .msg-body { max-width: min(72%, 660px); }
@@ -1986,6 +2047,9 @@ body[data-mode="ai"] .attend-item.is-deputy { border-color: #A96A16; box-shadow:
   .dock-ico svg { width: 21px; height: 21px; }
   .item-form-row select { max-width: 45%; }
   .msg-body { max-width: 84%; }
+  /* 터치 기기 — ↓ 버튼을 엄지로 누기 좋게 조금 크게, 가장자리에서 살짝 띄웁니다 */
+  .chat-jump { right: 8px; bottom: 8px; height: 42px; min-width: 42px; gap: 6px; padding: 0 10px; font-size: 12px; }
+  .chat-jump svg { width: 19px; height: 19px; }
 }
 
 @media (max-width: 389px) {
@@ -2108,6 +2172,17 @@ body[data-mode="ai"] .status-select { flex: 1 1 auto; text-align: left; padding:
 body[data-mode="ai"] .attend-name-row { gap: 5px; }
 body[data-mode="ai"] .attend-face { width: 34px; height: 34px; }
 body[data-mode="ai"] .attend-face svg { width: 24px; height: 25px; }
+
+/* ---------- 맨 아래로 스크롤(↓) 버튼 — 관제실(다크) 톤 ---------- */
+body[data-mode="ai"] .chat-jump {
+  background: rgba(19, 32, 58, .95);
+  border-color: #2C3E5C;
+  color: #CFDBEE;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .05) inset;
+}
+body[data-mode="ai"] .chat-jump:hover { background: #16233B; color: #FFFFFF; border-color: #3D5273; }
+body[data-mode="ai"] .chat-jump:focus-visible { outline-color: var(--yellow); }
+body[data-mode="ai"] .chat-jump-new { background: var(--yellow); color: #101B2D; }
 
 /* 스크롤바도 다크 톤으로 */
 body[data-mode="ai"] .chat-feed,

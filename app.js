@@ -962,6 +962,8 @@
     if (txt) txt.textContent = on ? (replyTarget.text || '') : '';
     var main = $('#replyBarTarget');
     if (main) main.setAttribute('aria-label', on ? (replyTarget.who || '피클') + '에게 답장 — 원문으로 이동' : '답장 대상 원문으로 이동');
+    // 미리보기 바가 뜨고 지면 피드 높이가 바뀝니다 — ↓ 버튼 노출을 다시 계산합니다.
+    updateChatJump();
   }
 
   // 말풍선의 ↩을 누를 때 — 대상만 잡아 두고 입력창으로 포커스를 보냅니다.
@@ -1080,6 +1082,7 @@
     var wasHidden = chatFeed.hidden;
     var nearBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight < 80;
     var keepTop = chatFeed.scrollTop;   // 위로 올려 읽는 중이면 이 위치를 되돌려 놓습니다
+    var prevLast = lastChatId;          // 새 글이 도착했는지 판단할 직전 마지막 id
     chatFeed.textContent = '';
     typingNodes = [];                   // textContent='' 로 같이 지워졌으니 아래에서 다시 붙입니다
     renderSig.typing = null;
@@ -1168,13 +1171,16 @@
     // 목록 뒤에 '작업중' ••• 말풍선을 다시 붙입니다(목록 노드는 그대로 둡니다).
     renderTyping();
 
-    if (chatFeed.hidden) { lastChatId = last; renderSig.chat = chatSignature(); return; }
+    if (chatFeed.hidden) { lastChatId = last; renderSig.chat = chatSignature(); updateChatJump(); return; }
     // 맨 아래를 보고 있었거나(근처 80px) 처음 화면에 나타났을 때만 맨 아래로 따라갑니다.
     // 위로 올려 옛 글을 읽는 중이면 새 글이 와도 읽던 위치를 그대로 지킵니다(맨 아래로 튀지 않게).
     if (wasHidden || nearBottom) chatFeed.scrollTop = chatFeed.scrollHeight;
     else chatFeed.scrollTop = keepTop;
+    // 위로 올려 읽는 사이 새 글이 쌓였으면 ↓ 버튼에 '새 글' 배지를 붙입니다.
+    if (last && prevLast && last !== prevLast && !nearBottom && !wasHidden) newBelow = true;
     lastChatId = last;
     renderSig.chat = chatSignature();
+    updateChatJump();
   }
 
   // '작업중' ••• 말풍선 — 채팅 목록(renderChat)과 분리해, pickles 상태만 바뀔 때는
@@ -1213,7 +1219,10 @@
     var hasAny = state.timeline.length > 0 || typingNodes.length > 0;
     chatEmpty.hidden = hasAny;
     chatFeed.hidden = !hasAny;
+    // 피드를 숨기면 ↓ 버튼도 함께 숨깁니다(피드가 없으면 스크롤할 것도 없습니다).
+    if (chatWrap) chatWrap.hidden = !hasAny;
     chatCount.textContent = state.timeline.length;
+    updateChatJump();
   }
 
   function renderTyping() {
@@ -1234,7 +1243,65 @@
     updateChatVisibility();
     // 목록을 다시 그리지 않았으므로, 보고 있던 위치가 맨 아래 근처일 때만 따라 내려갑니다.
     if (!chatFeed.hidden && (wasHidden || nearBottom)) chatFeed.scrollTop = chatFeed.scrollHeight;
+    updateChatJump();   // '작업중' 줄이 붙거나 빠지면 피드 높이가 바뀝니다
   }
+
+  /* ---------------------- 맨 아래로 스크롤 (↓ 버튼) ---------------------- */
+
+  // 위로 올려 옛 글을 읽을 때만(맨 아래에서 80px 넘게 떨어진 상태) 피드 오른쪽 아래에 ↓ 버튼이 뜹니다.
+  // 누르면 맨 아래로 부드럽게 내려가고, 올려 읽는 사이 새 글이 쌓였으면 버튼에 '새 글' 배지가 붙습니다.
+  var chatWrap = $('#chatFeedWrap');
+  var btnJump = $('#btnJumpBottom');
+  var jumpNew = $('#chatJumpNew');
+  var JUMP_GAP = 80;        // 맨 아래에서 이만큼(px) 떨어지면 버튼을 띄웁니다
+  var newBelow = false;     // 위로 올려 읽는 사이 새 글이 도착했는지
+  var jumping = false;      // ↓로 내려가는 중 — 도착 전까지 버튼을 다시 띄우지 않습니다
+
+  // 맨 아래에서 얼마나 떨어져 있는지(px) — 스크롤할 내용이 없으면 0.
+  function feedGapBottom() {
+    if (!chatFeed) return 0;
+    return chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
+  }
+
+  // 버튼 노출·배지 상태를 실제 스크롤 위치에서 다시 계산합니다.
+  // (스크롤·새 메시지·창 크기/키보드 변화·탭 전환 등 높이가 바뀌는 모든 곳에서 부릅니다.)
+  function updateChatJump() {
+    if (!chatFeed || !btnJump) return;
+    var gap = feedGapBottom();
+    var canScroll = chatFeed.scrollHeight - chatFeed.clientHeight > 4;
+    if (gap <= JUMP_GAP) { jumping = false; newBelow = false; }
+    var show = !chatFeed.hidden && canScroll && gap > JUMP_GAP && !jumping;
+    btnJump.hidden = !show;
+    if (jumpNew) jumpNew.hidden = !(show && newBelow);
+    // 위로 올려 읽는 중 새 글이 아래에 쌓였으면 '새 글'을 함께 읽어 줍니다(시각 배지 + 스크린리더 문구).
+    btnJump.setAttribute('aria-label', (show && newBelow) ? '맨 아래로 이동 — 새 글 있음' : '맨 아래로 이동');
+  }
+
+  function jumpToBottom() {
+    if (!chatFeed) return;
+    jumping = true;
+    newBelow = false;
+    if (btnJump) btnJump.hidden = true;   // 누른 즉시 숨기고, 도착한 뒤 실제 위치로 다시 판단합니다
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    try {
+      chatFeed.scrollTo({ top: chatFeed.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+    } catch (e) {
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+    }
+    // smooth 스크롤이 중간에 끊기거나 scroll 이벤트가 늦게 와도 상태가 어긋나지 않게 한 번 더 맞춥니다.
+    setTimeout(updateChatJump, 80);
+    setTimeout(updateChatJump, 620);
+  }
+
+  if (btnJump) btnJump.addEventListener('click', jumpToBottom);
+  if (chatFeed) {
+    chatFeed.addEventListener('scroll', function () {
+      if (jumping && feedGapBottom() <= JUMP_GAP) jumping = false;
+      updateChatJump();
+    }, { passive: true });
+  }
+  window.addEventListener('resize', updateChatJump);
+  window.addEventListener('orientationchange', function () { setTimeout(updateChatJump, 120); });
 
   /* ------------------------------ 채팅 입력창 (여러 줄) ------------------------------ */
 
@@ -1251,6 +1318,8 @@
     if (input.scrollHeight <= 0) { input.style.height = ''; input.style.overflowY = 'hidden'; return; }
     input.style.height = Math.min(h, CHAT_MAX_H) + 'px';
     input.style.overflowY = h > CHAT_MAX_H + 1 ? 'auto' : 'hidden';
+    // 입력창이 여러 줄로 늘어나면 피드 높이가 줄어듭니다 — ↓ 버튼 노출을 다시 계산합니다.
+    updateChatJump();
   }
 
   // 터치가 주 입력인 기기(휴대폰·태블릿)인지 봅니다.
@@ -1336,6 +1405,8 @@
     if (img) { if (pendingImage) img.src = pendingImage; else img.removeAttribute('src'); }
     if (txt) txt.textContent = pendingImage ? (pendingImageName || '사진') + ' 첨부됨' : '';
     if (chip) chip.hidden = !pendingImage;
+    // 사진 미리보기 칩이 뜨고 지면 피드 높이가 바뀝니다 — ↓ 버튼 노출을 다시 계산합니다.
+    updateChatJump();
   }
 
   function attachPhoto(file) {
@@ -1773,7 +1844,10 @@
     if (tab === 'chat') {
       renderChat();
       autoResize();
-      requestAnimationFrame(function () { chatFeed.scrollTop = chatFeed.scrollHeight; });
+      requestAnimationFrame(function () {
+        chatFeed.scrollTop = chatFeed.scrollHeight;
+        updateChatJump();   // 다른 탭에 있다 돌아오면 숨겨 있던 동안 높이가 0이었으므로 다시 잽니다
+      });
       requestAnimationFrame(updateTargetNav);   // 숨겨 있던 동안 계산된 0폭 보정
       if (focusInput) {
         var box = $('#chatText');
@@ -2977,7 +3051,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261130c',
+    version: '20261130d',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -3104,6 +3178,48 @@
         withReplyTo: withReplyTo,
         flash: chatFeed ? chatFeed.querySelectorAll('.msg.is-flash').length : 0,
         toast: $('#chatToast') ? $('#chatToast').textContent : ''
+      };
+    },
+    // 맨 아래로 스크롤(↓) 버튼 상태(비밀값 없음) — 노출·'새 글' 배지·위치(입력창·↩ 버튼과 겹침) 검증용
+    jump: function () {
+      var f = $('#chatFeed'), b = $('#btnJumpBottom'), badge = $('#chatJumpNew');
+      if (!f || !b) return null;
+      var r = b.getBoundingClientRect();
+      var fr = f.getBoundingClientRect();
+      var form = $('#formChat');
+      var fm = form ? form.getBoundingClientRect() : null;
+      function hit(a, c) {
+        return !(a.bottom <= c.top + 0.5 || a.top >= c.bottom - 0.5 || a.right <= c.left + 0.5 || a.left >= c.right - 0.5);
+      }
+      // 화면에 보이는 말풍선들의 ↩ 버튼 중 ↓ 버튼과 겹치는 개수(가려지면 눌리지 않으므로 확인용)
+      var replyHits = 0;
+      var vis = b.offsetParent !== null;
+      if (vis) {
+        var btns = f.querySelectorAll('.msg-reply-btn');
+        for (var i = 0; i < btns.length; i++) {
+          var br = btns[i].getBoundingClientRect();
+          if (br.width < 1 || br.bottom < fr.top || br.top > fr.bottom) continue;
+          if (hit(r, br)) replyHits += 1;
+        }
+      }
+      return {
+        visible: vis,
+        hiddenAttr: !!b.hidden,
+        badge: !!(badge && !badge.hidden),
+        label: b.getAttribute('aria-label') || '',
+        gap: Math.round(f.scrollHeight - f.scrollTop - f.clientHeight),
+        scrollTop: Math.round(f.scrollTop),
+        scrollHeight: f.scrollHeight,
+        clientHeight: f.clientHeight,
+        feedHidden: !!f.hidden,
+        wrapHidden: !!(chatWrap && chatWrap.hidden),
+        rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+        feedRect: { top: Math.round(fr.top), bottom: Math.round(fr.bottom), left: Math.round(fr.left), right: Math.round(fr.right) },
+        insideFeed: r.top >= fr.top - 0.5 && r.bottom <= fr.bottom + 0.5 && r.right <= fr.right + 0.5,
+        composerTop: fm ? Math.round(fm.top) : null,
+        gapToComposer: fm ? Math.round(fm.top - r.bottom) : null,
+        overComposer: fm ? hit(r, fm) : null,
+        replyHits: replyHits
       };
     },
     // 대상 칩 바 상태(비밀값 없음) — 가로 넘김·화살표 노출·현재 대상 검증용
