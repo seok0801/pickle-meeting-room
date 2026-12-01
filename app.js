@@ -262,6 +262,23 @@
     return v;
   }
 
+  // 👀 수신 접수(seen)는 받는 쪽(주봇·감시 스크립트)이 따로 찍는 값입니다. 이 앱은 방 전체를 PUT하므로,
+  // 오랙된 사본을 들고 있던 기기의 저장 한 번에 표시가 통째로 지워질 수 있습니다. 그래서 이미 알고 있던
+  // seen을 메시지 id 기준으로 다시 붙여, 다음 저장 때 함께 실려 복구되게 합니다(지금 화면도 유지).
+  function keepSeen(next, prev) {
+    if (!next || !prev || !next.timeline || !prev.timeline) return;
+    var known = {};
+    var i, m;
+    for (i = 0; i < prev.timeline.length; i++) {
+      m = prev.timeline[i];
+      if (m && m.id && m.seen) known[m.id] = m.seen;
+    }
+    for (i = 0; i < next.timeline.length; i++) {
+      m = next.timeline[i];
+      if (m && m.id && !m.seen && known[m.id]) m.seen = known[m.id];
+    }
+  }
+
   function save() {
     if (!INVITE.room || !INVITE.key) return;   // 초대 없이 열린 잠금 화면에서는 아무것도 저장하지 않는다
     state.updatedAt = Date.now();
@@ -2305,6 +2322,7 @@
       var s = normalize(remote);
       if (!s) return;
       if (!force && s.updatedAt > 0 && s.updatedAt <= state.updatedAt) return;
+      keepSeen(s, state);   // 👀 접수 표시는 한 번 받으면 다시 잊지 않게
       state = s;
       lastRemoteSnapshot = rawSnap;
       suppressUntil = Date.now() + 1500;
@@ -3144,7 +3162,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261201a',
+    version: '20261201b',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
