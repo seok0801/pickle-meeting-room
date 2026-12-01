@@ -7,7 +7,7 @@
 <meta name="description" content="귀여운 피클들이 함께 모여 회의하는 합동 회의실. 출석 보드, 회의 안건·할 일, 실시간 말풍선 채팅방. AI 사단 통합 관제실 모드 포함.">
 <meta name="theme-color" content="#FFD84D">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=20261201c">
+<link rel="stylesheet" href="styles.css?v=20261201d">
 <script>
 /* 화면 검증용 최소 오류 기록 — 오류 메시지만 html[data-js-errors]에 모읍니다(데이터·비밀값 없음). */
 (function () {
@@ -348,6 +348,40 @@
   <img class="img-modal-img" id="imgModalImg" alt="첨부 사진 크게 보기">
 </div>
 
+<!-- ============ 말풍선 메뉴 (길게 누르기 · ⋯) — 카톡·피클 앱처럼 ============ -->
+<!-- 말풍선을 약 450ms 길게 누르거나 말풍선 옆 ⋯(데스크톱은 우클릭)로 엽니다.
+     좁은 화면·터치 기기는 아래에서 올라오는 바텀시트, 데스크톱은 말풍선 옆 작은 팝업입니다. -->
+<div class="msg-menu" id="msgMenu" role="dialog" aria-label="말풍선 메뉴" hidden>
+  <button type="button" class="msg-menu-backdrop" data-act="cancel" aria-label="말풍선 메뉴 닫기" tabindex="-1"></button>
+  <div class="msg-menu-card" role="menu" aria-labelledby="msgMenuWho">
+    <span class="msg-menu-grab" aria-hidden="true"></span>
+    <div class="msg-menu-head">
+      <span class="msg-menu-who" id="msgMenuWho">피클</span>
+      <span class="msg-menu-time" id="msgMenuTime"></span>
+    </div>
+    <p class="msg-menu-snippet" id="msgMenuSnippet"></p>
+    <div class="msg-menu-actions">
+      <button type="button" class="msg-menu-item" role="menuitem" data-act="reply">
+        <span class="msg-menu-ico" aria-hidden="true">↩</span><span class="msg-menu-label">답장</span><span class="msg-menu-sub">인용 미리보기와 함께</span>
+      </button>
+      <button type="button" class="msg-menu-item" role="menuitem" data-act="copy">
+        <span class="msg-menu-ico" aria-hidden="true">⧉</span><span class="msg-menu-label">전체 복사</span><span class="msg-menu-sub">한 번에 복사</span>
+      </button>
+      <button type="button" class="msg-menu-item" role="menuitem" data-act="select">
+        <span class="msg-menu-ico" aria-hidden="true">⌶</span><span class="msg-menu-label">텍스트 선택</span><span class="msg-menu-sub">부분만 긁어가기</span>
+      </button>
+    </div>
+    <button type="button" class="msg-menu-cancel" data-act="cancel">취소</button>
+  </div>
+</div>
+
+<!-- ============ 텍스트 선택 도구 — 말풍선 메뉴의 [텍스트 선택]에서 진입 ============ -->
+<div class="select-bar" id="selectBar" role="toolbar" aria-label="텍스트 선택 도구" hidden>
+  <span class="select-bar-hint">원하는 부분만 드래그해 선택하세요</span>
+  <button type="button" class="select-bar-btn" data-act="copy">선택 복사</button>
+  <button type="button" class="select-bar-btn is-primary" data-act="done">끝내기</button>
+</div>
+
 <!-- ============ 관제실/가족방 접속 정보 입력 ============ -->
 <dialog class="dialog" id="modeDialog" aria-labelledby="modeDialogTitle">
   <form class="dialog-body" id="formModeDialog" autocomplete="off">
@@ -369,6 +403,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261201c"></script>
+<script src="app.js?v=20261201d"></script>
 </body>
 </html>

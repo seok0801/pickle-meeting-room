@@ -1019,6 +1019,10 @@
 
   // 답장 대상 — null 또는 { id, who, text }. 입력창 위 미리보기 바와 sendChat이 함께 씁니다.
   var replyTarget = null;
+  // 답장으로 자동 지정한 @대상 — 답장을 걸면 그 피클에게 가도록 대상 칩도 함께 잡고,
+  // 취소(×)하면 잡기 전의 대상으로 되돌립니다(전송 뒤에도 되돌아갑니다).
+  var replyMentionWho = '';
+  var replyMentionPrev = null;
   var replyBar = $('#replyBar');
   var replyFlashTimer = null;
   var replyToastTimer = null;
@@ -1030,7 +1034,7 @@
     replyBar.hidden = !on;
     var who = $('#replyBarWho');
     var txt = $('#replyBarText');
-    if (who) who.textContent = on ? (replyTarget.who || '피클') + '에게 답장' : '';
+    if (who) who.textContent = on ? (replyTarget.who || '피클') + '에게 답장' + (replyMentionWho ? ' · @' + replyMentionWho : '') : '';
     if (txt) txt.textContent = on ? (replyTarget.text || '') : '';
     var main = $('#replyBarTarget');
     if (main) main.setAttribute('aria-label', on ? (replyTarget.who || '피클') + '에게 답장 — 원문으로 이동' : '답장 대상 원문으로 이동');
@@ -1038,11 +1042,17 @@
     updateChatJump();
   }
 
-  // 말풍선의 ↩을 누를 때 — 대상만 잡아 두고 입력창으로 포커스를 보냅니다.
+  // 말풍선의 ↩이나 ⋯ 메뉴의 [답장]을 누를 때 — 대상만 잡아 두고 입력창으로 포커스를 보냅니다.
+  // 상대 피클이면 대상 칩(@멘션)도 그 피클로 함께 잡아, 전송할 때 '@이름 ' 말머리가 붙습니다.
   function setReplyTarget(id, who, text) {
     var rep = normalizeReply({ id: id, who: who, text: text });
     if (!rep) return;
     replyTarget = rep;
+    if (who !== '나' && who !== '주봇' && pickleNameById(who) && targetName !== who) {
+      if (!replyMentionWho) replyMentionPrev = { name: targetName };
+      replyMentionWho = who;
+      setTarget(who);
+    }
     renderReplyBar();
     var input = $('#chatText');
     if (input) input.focus();
@@ -1050,6 +1060,11 @@
 
   function clearReplyTarget() {
     replyTarget = null;
+    // 답장이 자동으로 잡았던 @대상을 되돌립니다(사용자가 그 사이 직접 바꿨으면 그대로 둡니다).
+    if (replyMentionWho && replyMentionPrev && targetName === replyMentionWho) {
+      setTarget(replyMentionPrev.name || '');
+    }
+    if (replyMentionWho) { replyMentionWho = ''; replyMentionPrev = null; }
     renderReplyBar();
   }
 
@@ -1149,6 +1164,9 @@
   //      ② '작업중' ••• 말풍선은 목록을 건드리지 않는 renderTyping()이 따로 붙였다 뗍니다.
   //      ③ 위로 올려 옛 글을 읽는 중이면 다시 그린 뒤에도 읽던 위치를 지켜 줍니다.
   function renderChat() {
+    // 텍스트 선택 모드에서는 목록을 다시 그리지 않습니다 — 다시 그리면 잡아 둔 선택이 풀립니다.
+    // (선택을 끝내면 exitSelectMode가 renderChat을 다시 불러 새 글까지 반영합니다.)
+    if (selectingId) return;
     renderCount.chat += 1;
     var items = state.timeline.slice().sort(function (a, b) { return a.ts - b.ts; });
     var wasHidden = chatFeed.hidden;
@@ -1219,14 +1237,24 @@
       replyBtn.dataset.reply = m.id;
       replyBtn.title = (isMe ? '내' : (m.who || '피클')) + ' 메시지에 답장';
       replyBtn.setAttribute('aria-label', (isMe ? '내' : (m.who || '피클')) + ' 메시지에 답장');
+      // ⋯ 말풍선 메뉴 — 길게 누르기와 같은 메뉴(답장 · 전체 복사 · 텍스트 선택)를 엽니다.
+      //   말풍선 바깥에 두어 글자를 드래그로 선택할 때는 끼어들지 않고, 버튼 자신은 선택 범위에 들어가지 않습니다.
+      var menuBtn = el('button', 'msg-menu-btn', '⋯');
+      menuBtn.type = 'button';
+      menuBtn.dataset.menuFor = m.id;
+      menuBtn.setAttribute('aria-haspopup', 'true');
+      menuBtn.title = '말풍선 메뉴 — 답장 · 전체 복사 · 텍스트 선택';
+      menuBtn.setAttribute('aria-label', (isMe ? '내' : (m.who || '피클')) + ' 메시지 메뉴 열기');
       if (mine) {
         line.appendChild(time);
         if (seenBadge) line.appendChild(seenBadge);
+        line.appendChild(menuBtn);
         line.appendChild(replyBtn);
         line.appendChild(bubble);
       } else {
         line.appendChild(bubble);
         line.appendChild(replyBtn);
+        line.appendChild(menuBtn);
         line.appendChild(time);
       }
       body.appendChild(line);
@@ -1798,6 +1826,8 @@
   function sendChat() {
     var input = $('#chatText');
     if (!input) return;
+    // 텍스트 선택 모드에 있었으면 선택을 끝내고 보냅니다(보낸 글이 바로 보이게).
+    if (inSelectMode()) exitSelectMode();
     var text = input.value.trim();
     var image = pendingImage;
     if (!text && !image) { input.focus(); return; }
@@ -1880,6 +1910,323 @@
       if (!replyTarget) return;
       clearReplyTarget();
     });
+  })();
+
+  /* ------------------------------ 말풍선 메뉴 (길게 누르기 · ⋯ · 우클릭) ------------------------------ */
+
+  // 카톡·피클 앱처럼 말풍선을 약 450ms 길게 누르거나, 말풍선 옆 ⋯(데스크톱은 우클릭)을 누르면
+  // [답장] · [전체 복사] · [텍스트 선택] 메뉴가 열립니다.
+  //  · 길게 누르기는 touchstart 뒤 450ms 타이머로 판정하고, 손가락이 10px 넘게 움직이면(스크롤) 취소합니다.
+  //  · 메뉴가 뜬 터치의 touchend에서는 기본 동작을 막아, 뒤따르는 탭(클릭)이 말풍선에 닿지 않게 합니다.
+  var msgMenu = $('#msgMenu');
+  var msgMenuCard = msgMenu ? $('.msg-menu-card', msgMenu) : null;
+  var msgMenuId = '';         // 메뉴가 가리키는 메시지 id
+  var msgMenuRow = null;      // 메뉴를 연 행(목록이 다시 그려지면 끊길 수 있어 id로 찾는 것이 기준)
+  var msgMenuTrigger = null;  // 포커스를 돌려줄 ⋯ 버튼
+  var LP_MS = 450;            // 길게 누르기 판정 시간
+  var LP_SLOP = 10;           // 스크롤로 볼 손가락 움직임 허용치(px)
+  var lp = { timer: 0, x: 0, y: 0, row: null, fired: false };
+
+  function closestMsgRow(node) {
+    var n = node;
+    while (n && n !== chatFeed && n.nodeType === 1) {
+      if (n.classList && n.classList.contains('msg')) return n;
+      n = n.parentNode;
+    }
+    return null;
+  }
+
+  function hasAncestor(node, sel) {
+    var n = node;
+    while (n && n !== chatFeed && n.nodeType === 1) {
+      if (n.matches && n.matches(sel)) return true;
+      n = n.parentNode;
+    }
+    return false;
+  }
+
+  function messageById(id) {
+    if (!id) return null;
+    for (var i = 0; i < state.timeline.length; i++) {
+      if (state.timeline[i].id === id) return state.timeline[i];
+    }
+    return null;
+  }
+
+  function menuIsOpen() { return !!(msgMenu && !msgMenu.hidden); }
+
+  // 길게 누르기 타이머를 접습니다(스크롤·취소·메뉴 열기 직전).
+  function lpStop() {
+    if (lp.timer) { clearTimeout(lp.timer); lp.timer = 0; }
+    lp.row = null;
+  }
+
+  // 메뉴 위치 — 좁은 화면·터치 기기는 CSS가 만드는 바텀시트, 데스크톱은 말풍선 옆 팝업입니다.
+  function placeMsgMenu(row) {
+    if (!msgMenu || !msgMenuCard) return;
+    var sheet = false;
+    try { sheet = window.matchMedia('(max-width: 640px), (hover: none)').matches; } catch (e) { sheet = false; }
+    msgMenu.dataset.mode = sheet ? 'sheet' : 'popup';
+    if (sheet) {
+      msgMenuCard.style.removeProperty('--mx');
+      msgMenuCard.style.removeProperty('--my');
+      return;
+    }
+    var anchor = (row && row.querySelector('.msg-menu-btn')) || (row && row.querySelector('.msg-bubble')) || row;
+    if (!anchor) return;
+    var r = anchor.getBoundingClientRect();
+    var pad = 10;
+    var cw = msgMenuCard.offsetWidth || 252;
+    var ch = msgMenuCard.offsetHeight || 220;
+    var x = r.right - cw;
+    if (x < pad) x = pad;
+    if (x + cw > window.innerWidth - pad) x = Math.max(pad, window.innerWidth - pad - cw);
+    var y = r.top - ch - 8;
+    if (y < pad) y = r.bottom + 8;
+    if (y + ch > window.innerHeight - pad) y = Math.max(pad, window.innerHeight - pad - ch);
+    msgMenuCard.style.setProperty('--mx', Math.round(x) + 'px');
+    msgMenuCard.style.setProperty('--my', Math.round(y) + 'px');
+  }
+
+  function openMsgMenu(row, opts) {
+    opts = opts || {};
+    if (!msgMenu || !row) return;
+    var m = messageById(row.dataset.id);
+    if (!m) return;
+    lpStop();
+    msgMenuId = m.id;
+    msgMenuRow = row;
+    msgMenuTrigger = opts.trigger || null;
+    $('#msgMenuWho').textContent = m.who || '피클';
+    $('#msgMenuTime').textContent = fmtDate(m.ts) === fmtDate(Date.now())
+      ? fmtTime(m.ts) : fmtDate(m.ts) + ' ' + fmtTime(m.ts);
+    $('#msgMenuSnippet').textContent = replySnippet(m.text) || '📷 사진';
+    msgMenu.hidden = false;
+    placeMsgMenu(row);
+    requestAnimationFrame(function () { msgMenu.classList.add('is-open'); });
+    // 길게 누르기·⋯로 열었으면 브라우저가 잡아 둔 글자 선택을 정리합니다(우클릭은 그대로 둡니다).
+    if (opts.kind !== 'context') {
+      var sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+    }
+    var first = msgMenu.querySelector('.msg-menu-item');
+    // 키보드·마우스로 연 경우에만 첫 항목에 포커스를 줍니다(터치로 열면 초점 테두리가 보기 싫습니다).
+    if (first && (opts.kind === 'context' || (opts.trigger && !isTouchPrimary()))) {
+      try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); }
+    }
+  }
+
+  function closeMsgMenu(backFocus) {
+    if (!msgMenu || msgMenu.hidden) { msgMenuId = ''; msgMenuRow = null; msgMenuTrigger = null; return; }
+    msgMenu.classList.remove('is-open');
+    msgMenu.hidden = true;
+    if (msgMenuCard) {
+      msgMenuCard.style.removeProperty('--mx');
+      msgMenuCard.style.removeProperty('--my');
+    }
+    var back = msgMenuTrigger;
+    msgMenuId = '';
+    msgMenuRow = null;
+    msgMenuTrigger = null;
+    if (backFocus && back && back.focus && back.isConnected) {
+      try { back.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+    }
+  }
+
+  // 메뉴의 [전체 복사] — 말풍선 전체 글자를 한 번에 복사하고 토스트로 알립니다.
+  // 막혔을 때(비보안 주소·클립보드 거부)는 그 말풍선의 텍스트 선택 모드로 넘겨 직접 긁어가게 합니다.
+  function copyBubbleText(m) {
+    var text = m ? String(m.text || '') : '';
+    if (!text) { showChatToast('복사할 글자가 없어요'); return; }
+    copyText(text, function (ok) {
+      if (ok) { showChatToast('복사됨 ✓'); return; }
+      var row = findMessageNode(m.id);
+      if (row) {
+        enterSelectMode(row);   // 안내 토스트가 바뀌므로 아래에서 다시 알립니다
+        showChatToast('복사가 막혔어요 — 고른 뒤 [선택 복사]를 눌러 주세요');
+        return;
+      }
+      showChatToast('복사가 막혔어요 — 길게 눌러 직접 복사해 주세요');
+    });
+  }
+
+  /* ------------------------------ 텍스트 선택 모드 ------------------------------ */
+
+  // 말풍선 하나만 글자를 고를 수 있게 — 나머지는 흐리게, 이 말풍선은 iOS 선택 핸들까지 쓰게 합니다.
+  // 선택 모드 동안에는 목록을 다시 그리지 않아(renderChat 첫 줄) 고른 범위가 풀리지 않습니다.
+  var selectBar = $('#selectBar');
+  var selectingId = '';
+  var selectingRow = null;
+
+  function inSelectMode() { return !!selectingId; }
+
+  function enterSelectMode(row) {
+    if (!row) return;
+    var id = row.dataset.id || '';
+    if (!messageById(id) && !row.classList.contains('msg')) return;
+    if (selectingId) exitSelectMode(true);
+    var node = findMessageNode(id) || row;
+    selectingId = id;
+    selectingRow = node;
+    node.classList.add('is-selecting');
+    document.body.classList.add('is-text-select');
+    if (selectBar) selectBar.hidden = false;
+    var bubble = node.querySelector('.msg-bubble');
+    if (bubble) {
+      // 말풍선 글자만 범위로 잡아 둡니다(iOS는 이 위에서 길게 눌러 핸들을 잡을 수 있습니다).
+      try {
+        var range = document.createRange();
+        range.selectNodeContents(bubble);
+        var sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      } catch (e) { /* 선택 API가 막혀도 드래그 선택은 그대로 됩니다 */ }
+    }
+    showChatToast('텍스트 선택 모드 — 원하는 부분만 드래그해 선택하세요');
+  }
+
+  function exitSelectMode(keepSelection) {
+    var had = !!selectingId;
+    if (selectingRow) selectingRow.classList.remove('is-selecting');
+    selectingRow = null;
+    selectingId = '';
+    document.body.classList.remove('is-text-select');
+    if (selectBar) selectBar.hidden = true;
+    if (!keepSelection) {
+      var sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+    }
+    if (had) renderChat();   // 선택 모드 동안 미뤄 둔 새 글을 반영합니다
+  }
+
+  (function wireSelectBar() {
+    if (!selectBar) return;
+    selectBar.addEventListener('click', function (e) {
+      var n = e.target;
+      while (n && n !== selectBar && !(n.dataset && n.dataset.act)) n = n.parentNode;
+      if (!n || n === selectBar) return;
+      e.preventDefault();
+      if (n.dataset.act === 'done') { exitSelectMode(); return; }
+      // [선택 복사] — 고른 부분이 있으면 그 부분만, 없으면 말풍선 전체
+      var sel = window.getSelection();
+      var picked = sel && !sel.isCollapsed ? String(sel) : '';
+      var m = messageById(selectingId);
+      var text = picked || (m ? String(m.text || '') : '');
+      if (!text) { showChatToast('먼저 글자를 골라 주세요'); return; }
+      copyText(text, function (ok) {
+        showChatToast(ok ? (picked ? '고른 부분을 복사했어요 ✓' : '복사됨 ✓') : '복사가 막혔어요 — 길게 눌러 복사해 주세요');
+      });
+    });
+  })();
+
+  /* ------------------------------ 말풍선 메뉴 배선 ------------------------------ */
+
+  (function wireMsgMenu() {
+    if (!msgMenu || !chatFeed) return;
+
+    // ⋯ 버튼 — 목록을 다시 그려도 그대로 동작하도록 위임으로 받습니다.
+    chatFeed.addEventListener('click', function (e) {
+      if (e.target && hasAncestor(e.target, '.msg-menu-btn')) {
+        e.preventDefault();
+        var btn = e.target;
+        while (btn && btn !== chatFeed && !(btn.classList && btn.classList.contains('msg-menu-btn'))) btn = btn.parentNode;
+        var row = closestMsgRow(btn);
+        if (row) openMsgMenu(row, { kind: 'button', trigger: btn });
+      }
+    });
+
+    // 데스크톱 우클릭 — 말풍선 어디서든 같은 메뉴. 다만 글자를 드래그해 고른 뒤의 우클릭은
+    // 브라우저 기본 메뉴(복사)를 그대로 둡니다.
+    chatFeed.addEventListener('contextmenu', function (e) {
+      var row = closestMsgRow(e.target);
+      if (!row || row.classList.contains('msg-typing')) return;
+      var sel = window.getSelection();
+      if (sel && !sel.isCollapsed && String(sel).trim() && sel.anchorNode && row.contains(sel.anchorNode)) return;
+      e.preventDefault();
+      openMsgMenu(row, { kind: 'context' });
+    });
+
+    // ---- 길게 누르기 (iOS Safari·안드로이드 터치) ----
+    chatFeed.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { lpStop(); return; }
+      if (selectingId) return;   // 텍스트 선택 모드에서는 브라우저 기본 선택이 먼저입니다
+      var row = closestMsgRow(e.target);
+      if (!row || row.classList.contains('msg-typing')) { lpStop(); return; }
+      // ⋯·↩·인용·사진을 직접 누른 경우는 일반 탭으로 처리합니다.
+      if (hasAncestor(e.target, '.msg-menu-btn, .msg-reply-btn, .msg-quote, .msg-photo')) { lpStop(); return; }
+      if (menuIsOpen()) closeMsgMenu();
+      var t = e.touches[0];
+      lp.x = t.clientX;
+      lp.y = t.clientY;
+      lp.row = row;
+      lp.fired = false;
+      if (lp.timer) clearTimeout(lp.timer);
+      lp.timer = setTimeout(function () {
+        lp.timer = 0;
+        if (!lp.row) return;
+        var r = lp.row;
+        lp.fired = true;
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { /* 진동 없는 기기는 무시 */ }
+        openMsgMenu(r, { kind: 'longpress' });
+      }, LP_MS);
+    }, { passive: true });
+
+    chatFeed.addEventListener('touchmove', function (e) {
+      if (!lp.timer) return;
+      var t = e.touches[0];
+      if (!t) return;
+      if (Math.abs(t.clientX - lp.x) > LP_SLOP || Math.abs(t.clientY - lp.y) > LP_SLOP) {
+        if (lp.timer) { clearTimeout(lp.timer); lp.timer = 0; }
+        lp.row = null;
+      }
+    }, { passive: true });
+
+    chatFeed.addEventListener('touchend', function (e) {
+      var fired = lp.fired;
+      if (lp.timer) { clearTimeout(lp.timer); lp.timer = 0; }
+      lp.row = null;
+      lp.fired = false;
+      // 메뉴를 띄운 터치면 뒤따르는 탭(클릭)을 막아 버튼·말풍선이 함께 반응하지 않게 합니다.
+      if (fired && e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    chatFeed.addEventListener('touchcancel', function () {
+      lpStop();
+      lp.fired = false;
+    }, { passive: true });
+
+    // 메뉴 항목 — 답장 · 전체 복사 · 텍스트 선택 · 취소
+    msgMenu.addEventListener('click', function (e) {
+      var n = e.target;
+      while (n && n !== msgMenu && !(n.dataset && n.dataset.act)) n = n.parentNode;
+      if (!n || n === msgMenu) return;
+      e.preventDefault();
+      var act = n.dataset.act || '';
+      var row = msgMenuRow;
+      var m = messageById(msgMenuId);
+      if (act === 'cancel') { closeMsgMenu(!!msgMenuTrigger); return; }
+      closeMsgMenu(!!msgMenuTrigger);
+      if (!m) return;
+      if (act === 'reply') { setReplyTarget(m.id, m.who, m.text); return; }
+      if (act === 'copy') { copyBubbleText(m); return; }
+      if (act === 'select') {
+        var target = findMessageNode(m.id) || row;
+        if (target) enterSelectMode(target);
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (menuIsOpen()) { e.preventDefault(); closeMsgMenu(!!msgMenuTrigger); return; }
+      if (selectingId) { e.preventDefault(); exitSelectMode(); }
+    });
+
+    window.addEventListener('resize', function () {
+      if (!menuIsOpen()) return;
+      // 목록이 다시 그려져 메뉴를 열었던 행이 사라졌으면 조용히 닫습니다.
+      if (msgMenuRow && !msgMenuRow.isConnected) { closeMsgMenu(); return; }
+      if (msgMenuRow) placeMsgMenu(msgMenuRow);
+    });
+    window.addEventListener('orientationchange', function () { if (menuIsOpen()) closeMsgMenu(); });
   })();
 
   /* ------------------------------ 사진 확대 보기 ------------------------------ */
@@ -2774,17 +3121,70 @@
     box.title = (ai ? 'AI 사단 전용 관제실 · ' : '대장님의 초대 링크로만 들어올 수 있는 회의실 · ') + (INVITE.room || '');
   }
 
+  // 클립보드 복사 — HTTPS에서는 비동기 Clipboard API를 먼저 쓰고,
+  // 거절되거나 없는 경우(iOS Safari 일부 버전·권한 거부·비보안 주소)에는 textarea + execCommand로 넘어갑니다.
+  function copyText(text, done) {
+    var finish = function (ok) { if (typeof done === 'function') done(!!ok); };
+    var value = String(text == null ? '' : text);
+    if (!value) { finish(false); return; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).then(function () { finish(true); }, function () { finish(legacyCopy(value)); });
+        return;
+      }
+    } catch (e) { /* 아래 폴백으로 */ }
+    finish(legacyCopy(value));
+  }
+
+  // 폴백 — iOS Safari는 readonly textarea의 select()가 먹지 않는 경우가 있어
+  // contentEditable + Range로 골라 둔 뒤 execCommand('copy')를 부릅니다.
+  // 복사 때문에 사용자가 드래그해 둔 선택이 풀리지 않도록, 끝나면 원래 선택을 되돌려 놓습니다.
   function legacyCopy(text) {
     var ta = document.createElement('textarea');
-    ta.value = text;
+    ta.value = String(text == null ? '' : text);
     ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.tabIndex = -1;
     ta.style.position = 'fixed';
-    ta.style.top = '-1000px';
+    ta.style.top = '0';
+    ta.style.left = '-9999px';
+    ta.style.width = '1px';
+    ta.style.height = '1px';
+    ta.style.padding = '0';
+    ta.style.border = '0';
     ta.style.opacity = '0';
+    ta.style.fontSize = '16px';   // iOS가 입력창을 확대하지 않게
+    ta.style.webkitUserSelect = 'text';
+    ta.style.userSelect = 'text';
     document.body.appendChild(ta);
-    ta.select();
+
+    var prev = window.getSelection ? window.getSelection() : null;
+    var saved = [];
+    if (prev) { for (var i = 0; i < prev.rangeCount; i++) saved.push(prev.getRangeAt(i)); }
+
     var ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    try {
+      var isIos = /iP(hone|ad|od)/.test(String(navigator.userAgent || '')) ||
+        (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+      if (isIos) {
+        ta.contentEditable = 'true';
+        ta.readOnly = false;
+        var range = document.createRange();
+        range.selectNodeContents(ta);
+        if (prev) { prev.removeAllRanges(); prev.addRange(range); }
+        try { ta.setSelectionRange(0, ta.value.length); } catch (e2) { /* Range 선택만으로도 복사됩니다 */ }
+      } else {
+        ta.select();
+      }
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
+
+    try {
+      if (prev) {
+        prev.removeAllRanges();
+        for (var j = 0; j < saved.length; j++) prev.addRange(saved[j]);
+      }
+    } catch (e3) { /* 선택 복원은 실패해도 복사 결과에는 영향이 없습니다 */ }
     ta.remove();
     return ok;
   }
@@ -2807,11 +3207,7 @@
         }, 1800);
       };
       if (!text) return done(false);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(legacyCopy(text)); });
-      } else {
-        done(legacyCopy(text));
-      }
+      copyText(text, done);
     });
   }
 
@@ -3202,7 +3598,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261201c',
+    version: '20261201d',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -3348,6 +3744,30 @@
         quotes: quotes,
         withReplyTo: withReplyTo,
         flash: chatFeed ? chatFeed.querySelectorAll('.msg.is-flash').length : 0,
+        toast: $('#chatToast') ? $('#chatToast').textContent : ''
+      };
+    },
+    // 말풍선 메뉴(길게 누르기 · ⋯) 상태(비밀값 없음) — 배포 검증에서 메뉴·시트·선택 모드를 확인합니다.
+    bubbleMenu: function () {
+      var card = msgMenu ? msgMenu.querySelector('.msg-menu-card') : null;
+      var r = card ? card.getBoundingClientRect() : null;
+      var count = function (sel) { return chatFeed ? chatFeed.querySelectorAll(sel).length : 0; };
+      return {
+        open: menuIsOpen(),
+        mode: msgMenu ? (msgMenu.dataset.mode || '') : '',
+        id: msgMenuId,
+        items: msgMenu ? msgMenu.querySelectorAll('.msg-menu-item').length : 0,
+        buttons: count('.msg-menu-btn'),
+        replyButtons: count('.msg-reply-btn'),
+        replyVisible: (function () {
+          var b = chatFeed ? chatFeed.querySelector('.msg-reply-btn') : null;
+          return b ? window.getComputedStyle(b).display !== 'none' : null;
+        })(),
+        selecting: selectingId,
+        selectBar: !!(selectBar && !selectBar.hidden),
+        snippet: $('#msgMenuSnippet') ? $('#msgMenuSnippet').textContent : '',
+        card: r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null,
+        inView: r ? (r.left >= -1 && r.top >= -1 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1) : false,
         toast: $('#chatToast') ? $('#chatToast').textContent : ''
       };
     },
