@@ -1050,6 +1050,11 @@ input:focus, select:focus, textarea:focus {
 @media (hover: none), (pointer: coarse) {
   .msg-menu-btn { width: 24px; opacity: .8; }
   .msg-reply-btn { display: none; }
+  /* 터치 기기에서는 길게 누를 때 브라우저의 글자 선택 메뉴가 먼저 끼어들지 않도록
+     대화 말풍선의 기본 선택을 끕니다. 글자 고르기는 ⋯ 메뉴의 [텍스트 선택]에서
+     그 말풍선만 켜서 합니다(아래 규칙). */
+  .msg-bubble { -webkit-user-select: none; user-select: none; }
+  body.is-text-select .msg.is-selecting .msg-bubble { -webkit-user-select: text; user-select: text; }
 }
 @media (max-width: 640px) {
   .msg-menu-btn { width: 24px; opacity: .8; }
