@@ -2160,6 +2160,12 @@ body[data-mode="ai"] .attend-item.is-deputy { border-color: #A96A16; box-shadow:
   .chat-jump svg { width: 19px; height: 19px; }
 }
 
+@media (max-width: 560px) {
+  /* 모드가 3개가 되면서 좁은 폰에서 헤더가 넘칠 수 있어, 연결 칩은 점만 남깁니다(상태 문구는 설정 탭 '실시간 동기화'에 있음) */
+  #syncChipText { display: none; }
+  .sync-chip { padding: 4px 6px; }
+}
+
 @media (max-width: 460px) {
   /* 모드가 3개로 늘어 좁은 폰에서는 글자를 조금 줄여 한 줄을 유지합니다 */
   .mode-btn { font-size: 10.5px; padding: 4px 6px; }
