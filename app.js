@@ -243,6 +243,11 @@
       // 답장 인용(replyTo) — 옛 기록에는 없는 필드라 있으면 그대로 읽고, 모양이 틀리면 버립니다.
       var rep = normalizeReply(m.replyTo);
       if (rep) msg.replyTo = rep;
+      // 👀 수신 접수(seen) — 받는 쪽(주봇·감시 스크립트)이 남기는 표시입니다.
+      // 옛 기록에는 없는 필드라 있을 때만 얇게 남기고, 모양이 틀리면 버립니다.
+      var seen = normalizeSeen(m.seen);
+      if (!seen && (m.ack === '👀' || m.ack === true)) seen = true;   // 옛 표기 호환
+      if (seen) msg.seen = seen;
       out.timeline.push(msg);
     });
     return out;
@@ -918,6 +923,56 @@
     };
   }
 
+  /* ---------------------- 👀 수신 접수(seen) — 받는 쪽이 남기는 접수 표시 ---------------------- */
+
+  // 받는 쪽(주봇·에이전트·감시 스크립트)이 RTDB timeline 항목에 남기는 표시를 읽습니다.
+  //  · seen: true            → 접수됨
+  //  · seen: 1796084891890   → 접수 시각(ms)
+  //  · seen: { who, ts }     → 누가·언제 (who 는 "주봇, 모모"처럼 이어 붙인 문자열도 허용)
+  //  · ack: "👀"            → 옛 표기 호환 (normalize에서 처리)
+  // 읽은 값은 true(접수됨) 또는 { who?, ts? } 로 정규화해 화면에 시간 옆 작은 👀 배지로 보여 줍니다.
+  // ⚠️ { } 로 정규화하면 안 됩니다 — RTDB는 빈 객체를 없는 것으로 보고 내 PUT 때 지워 버립니다.
+  function normalizeSeen(v) {
+    if (v === true) return true;
+    if (typeof v === 'number' && isFinite(v) && v > 0) return { ts: Math.round(v) };
+    if (typeof v === 'string') {
+      var t = v.trim();
+      if (!t || t === 'false' || t === '0') return null;
+      if (/^\d{10,}$/.test(t)) return { ts: Number(t) };
+      return null;
+    }
+    if (v && typeof v === 'object') {
+      var out = {};
+      var who = v.who || v.by;
+      if (Array.isArray(who)) {
+        who = who.filter(function (x) { return typeof x === 'string' && x.trim(); }).join(', ');
+      }
+      if (typeof who === 'string' && who.trim()) out.who = who.trim().slice(0, 48);
+      var ts = Number(v.ts || v.at || 0);
+      if (isFinite(ts) && ts > 0) out.ts = Math.round(ts);
+      return (out.who || out.ts) ? out : true;   // 내용이 없으면 '접수됨'만
+    }
+    return null;
+  }
+
+  // 👀 배지 — 우리 쪽(나·주봇) 말풍선의 시간 옆에만 붙습니다. 누가·언제 접수했는지는 title·aria로 안내합니다.
+  function buildSeenBadge(m) {
+    if (!m || !m.seen) return null;
+    var s = (m.seen && typeof m.seen === 'object') ? m.seen : {};
+    var bits = [];
+    if (s.who) bits.push(s.who + ' 접수');
+    if (s.ts) {
+      var when = fmtDate(s.ts) === fmtDate(m.ts) ? fmtTime(s.ts) : fmtDate(s.ts) + ' ' + fmtTime(s.ts);
+      bits.push(when);
+    }
+    var tip = bits.length ? '👀 ' + bits.join(' · ') : '👀 수신 접수';
+    var badge = el('span', 'msg-seen', '👀');
+    badge.title = tip;
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', tip);
+    return badge;
+  }
+
   // 대상이 정해져 있으면 이미 @이름을 직접 쓴 경우를 빼고 말머리를 붙입니다.
   function withTarget(text) {
     if (!targetName) return text;
@@ -1139,6 +1194,8 @@
       }
 
       var time = el('span', 'msg-time', fmtTime(m.ts));
+      // 👀 수신 접수 — 받는 쪽이 이 글을 접수했으면 우리 쪽 말풍선의 시간 바로 옆에 작게 붙습니다.
+      var seenBadge = mine ? buildSeenBadge(m) : null;
       // ↩ 답장 — PC는 말풍선에 마우스를 올리거나 키보드 포커스가 갈 때만, 터치 기기는 항상 보이게(CSS).
       var replyBtn = el('button', 'msg-reply-btn', '↩');
       replyBtn.type = 'button';
@@ -1147,6 +1204,7 @@
       replyBtn.setAttribute('aria-label', (isMe ? '내' : (m.who || '피클')) + ' 메시지에 답장');
       if (mine) {
         line.appendChild(time);
+        if (seenBadge) line.appendChild(seenBadge);
         line.appendChild(replyBtn);
         line.appendChild(bubble);
       } else {
@@ -2936,7 +2994,8 @@
     for (var i = 0; i < t.length; i++) {
       var m = t[i];
       parts.push(m.id + '|' + m.ts + '|' + m.who + '|' + m.kind + '|' + (m.image ? m.image.length : 0) + '|' + sigHash(m.text) +
-        '|' + (m.replyTo ? m.replyTo.id + ':' + sigHash(m.replyTo.who + '\u0001' + m.replyTo.text) : ''));
+        '|' + (m.replyTo ? m.replyTo.id + ':' + sigHash(m.replyTo.who + '\u0001' + m.replyTo.text) : '') +
+        '|' + (m.seen === true ? 'T' : m.seen ? (m.seen.who || '') + ':' + (m.seen.ts || 0) : ''));   // 👀 접수 표시가 늦게 와도 다시 그립니다
     }
     for (var j = 0; j < state.pickles.length; j++) {
       var p = state.pickles[j];
@@ -3085,7 +3144,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261130f',
+    version: '20261201a',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -3101,6 +3160,15 @@
         scrollHeight: f ? f.scrollHeight : 0,
         emptyHidden: !!(chatEmpty && chatEmpty.hidden)
       };
+    },
+    // 👀 수신 접수 배지 실측 — 지금 화면에 붙은 배지 수와 그 메시지 id
+    seenBadges: function () {
+      var out = [];
+      var rows = document.querySelectorAll('#chatFeed .msg');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].querySelector('.msg-seen')) out.push(rows[i].dataset.id || '');
+      }
+      return { count: out.length, ids: out };
     },
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
