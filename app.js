@@ -1916,7 +1916,7 @@
 
   /* ------------------------------ 하단 독 3탭 ------------------------------ */
 
-  var PANEL_TABS = ['chat', 'agenda', 'attend', 'settings'];
+  var PANEL_TABS = ['chat', 'agenda', 'attend', 'settings', 'science'];   // science = 🔬 과학토론방(모드 바 전용, 독 버튼 없음)
   var currentTab = 'chat';
   var dockButtons = Array.prototype.slice.call(document.querySelectorAll('.dock-btn'));
 
@@ -1963,8 +1963,29 @@
         if (box) box.focus();
       }
     }
+    if (tab === 'science') loadScienceFrame(false);
+    setModeBar();   // 모드 바 하이라이트는 tab에 따라 달라집니다(과학토론방 ↔ 가족·관제실)
     updateSummaryVisibility();
   }
+
+  // 🔬 과학토론방 — PC2의 Tailscale 비공개 웹 보드를 이 화면 안에 띄웁니다.
+  // 처음 탭을 열 때 data-src를 src로 옮겨 요청을 시작합니다(잠금 화면·다른 탭에서는 요청하지 않음).
+  var SCIENCE_URL = 'https://desktop-abfindertherapeutics.tail250540.ts.net/science-debate/';
+
+  function loadScienceFrame(force) {
+    var f = $('#scienceFrame');
+    if (!f) return;
+    var want = f.dataset.src || SCIENCE_URL;
+    if (force) {
+      // ↻ — 같은 주소라도 새로 받도록 캐시 무효 파라미터를 붙입니다.
+      f.src = want + (want.indexOf('?') < 0 ? '?' : '&') + '_r=' + Date.now();
+      return;
+    }
+    if (!f.getAttribute('src')) f.src = want;
+  }
+
+  var btnScienceReload = $('#btnScienceReload');
+  if (btnScienceReload) btnScienceReload.addEventListener('click', function () { loadScienceFrame(true); });
 
   // 사단 현황 바 — 관제실 모드의 '사단' 탭에서만 자리를 차지합니다.
   // (오더·일감·설정 탭에서는 display:none 상태로 완전히 숨겨 채팅 면을 가리지 않습니다.)
@@ -2825,9 +2846,15 @@
   };
 
   function setModeBar() {
+    var inScience = currentTab === 'science';
     Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
       var mode = b.dataset.mode;
-      var on = mode === CURRENT_MODE;
+      if (mode === 'science') {
+        b.classList.toggle('is-active', inScience);
+        b.setAttribute('aria-pressed', inScience ? 'true' : 'false');
+        return;
+      }
+      var on = !inScience && mode === CURRENT_MODE;
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('has-room', !!BOOKMARKS[mode]);
@@ -2882,8 +2909,21 @@
 
   // 모드 버튼 — 두 방 모두 저장돼 있으면 한 번에 전환, 아니면 접속 정보 입력창을 엽니다.
   function requestMode(mode) {
+    // 🔬 과학토론방 — 방 접속 정보와 무관한 외부 보드라 탭만 띄웁니다(입장 전에는 동작하지 않음).
+    if (mode === 'science') {
+      if (!ENTERED) return;
+      showTab('science');
+      return;
+    }
     mode = mode === 'ai' ? 'ai' : 'family';
-    if (!ENTERED || mode === CURRENT_MODE) return;
+    if (!ENTERED) return;
+    if (mode === CURRENT_MODE) {
+      // 과학토론방을 보고 있었다면 같은 방 모드 버튼은 '회의실 화면으로 돌아가기'가 됩니다.
+      if (currentTab === 'science') showTab('chat');
+      return;
+    }
+    // 다른 방으로 옮겨 갈 때는 과학토론방에서 먼저 나옵니다(입장 실패로 입력창이 떠도 화면이 어긋나지 않게).
+    if (currentTab === 'science') showTab('chat');
     var saved = BOOKMARKS[mode];
     if (saved) { enterRoom(saved.room, saved.key, false); return; }
     openModeDialog(mode);
@@ -3162,7 +3202,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261201b',
+    version: '20261201c',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -3190,6 +3230,17 @@
     },
     mode: function () { return CURRENT_MODE; },
     tab: function () { return currentTab; },
+    // 🔬 과학토론방 실측 — 탭 활성 여부·iframe이 실제로 요청한 주소(비밀값 없음)
+    science: function () {
+      var f = $('#scienceFrame');
+      var p = $('#panelScience');
+      return {
+        tab: currentTab === 'science',
+        panelActive: !!(p && p.classList.contains('is-active')),
+        src: f ? (f.getAttribute('src') || '') : '',
+        barVisible: !!(document.querySelector('.science-bar') && document.querySelector('.science-bar').offsetHeight > 0)
+      };
+    },
     summaryVisible: function () { var s = $('#aiSummary'); return !!(s && !s.hidden); },
     // 채팅 입력창 상태(값은 담지 않습니다) — 태그·글자 수 상한·현재 높이·스크롤 여부
     composer: function () {

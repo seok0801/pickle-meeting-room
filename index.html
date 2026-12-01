@@ -77,6 +77,10 @@
         <button type="button" class="mode-btn" data-mode="ai" aria-pressed="false" title="AI 사단 통합 관제실로 전환">
           <span class="mode-emoji" aria-hidden="true">🧭</span><span>관제실</span>
         </button>
+        <!-- 🔬 과학토론방 — PC2의 Tailscale 비공개 웹 보드를 이 화면 안에 iframe으로 띄웁니다 -->
+        <button type="button" class="mode-btn mode-btn-science" data-mode="science" aria-pressed="false" title="PC2 과학토론방 웹 보드 열기 (Tailscale 기기 전용)">
+          <span class="mode-emoji" aria-hidden="true">🔬</span><span>과학토론방</span>
+        </button>
       </div>
 
       <!-- 수동 새로고침 — 홈 화면 앱에서도 한 번 눌러 최신 데이터를 다시 불러옵니다 -->
@@ -297,6 +301,20 @@
         </section>
       </div>
     </section>
+
+    <!-- ============ 🔬 과학토론방 (PC2 Tailscale 웹 보드 임베드) ============ -->
+    <section class="panel panel-science" id="panelScience" data-panel="science" aria-labelledby="scienceTitle" aria-hidden="true" inert>
+      <div class="science-bar">
+        <strong class="science-title" id="scienceTitle"><span aria-hidden="true">🔬</span> 과학토론방</strong>
+        <span class="science-note">Tailscale 연결 기기에서만 표시 · 안 보이면</span>
+        <a class="science-open" id="scienceOpen" href="https://desktop-abfindertherapeutics.tail250540.ts.net/science-debate/" target="_blank" rel="noopener">새 탭으로 열기 ↗</a>
+        <button type="button" class="science-reload" id="btnScienceReload" title="보드를 다시 불러옵니다" aria-label="과학토론방 보드 다시 불러오기">↻</button>
+      </div>
+      <div class="science-frame-wrap">
+        <!-- 처음 탭을 열 때 app.js가 data-src를 src로 옮겨 불러옵니다(잠금 화면·다른 탭에서는 요청하지 않음) -->
+        <iframe class="science-frame" id="scienceFrame" title="🔬 과학토론방 웹 보드 (PC2)" data-src="https://desktop-abfindertherapeutics.tail250540.ts.net/science-debate/"></iframe>
+      </div>
+    </section>
   </main>
 
   <!-- ============ 하단 독 (4탭) ============ -->
@@ -351,6 +369,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261130f"></script>
+<script src="app.js?v=20261201c"></script>
 </body>
 </html>
