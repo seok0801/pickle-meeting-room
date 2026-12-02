@@ -1906,6 +1906,7 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
      --dlg-vh는 app.js syncViewport가 visualViewport 높이로 채웁니다(모달이 열려 있는 동안만). */
   max-height: calc(100vh - 24px);
   max-height: calc(var(--dlg-vh, 100dvh) - 24px);
+  overflow: hidden;   /* 둥근 모서리로 잘라 안쪽(.dialog-body)만 스크롤합니다. */
 }
 .dialog::backdrop { background: rgba(42, 36, 24, .42); backdrop-filter: blur(2px); }
 .dialog-body {
@@ -1913,7 +1914,8 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   flex-direction: column;
   gap: 12px;
   padding: clamp(18px, 3vw, 24px);
-  max-height: inherit;
+  max-height: calc(100vh - 24px);
+  max-height: calc(var(--dlg-vh, 100dvh) - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;

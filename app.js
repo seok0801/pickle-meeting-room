@@ -3704,6 +3704,14 @@
         setTimeout(apply, 420);
       }, true);
     });
+    // 접속 정보 창을 닫으면 기준 높이를 다시 잡고 한 박자 뒤에 화면 높이를 맞춥니다
+    // (창이 열려 있는 동안은 위에서 키보드 추적을 쉬므로, 닫힌 뒤 한 번 계산해 줍니다).
+    if (modeDialogEl) {
+      modeDialogEl.addEventListener('close', function () {
+        baseHeight = 0;
+        setTimeout(apply, 60);
+      });
+    }
     if (vv) {
       vv.addEventListener('resize', apply);
       vv.addEventListener('scroll', apply);
