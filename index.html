@@ -7,7 +7,7 @@
 <meta name="description" content="귀여운 피클들이 함께 모여 회의하는 합동 회의실. 출석 보드, 회의 안건·할 일, 실시간 말풍선 채팅방. AI 사단 통합 관제실 모드 포함.">
 <meta name="theme-color" content="#FFD84D">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=20261201e">
+<link rel="stylesheet" href="styles.css?v=20261202a">
 <script>
 /* 화면 검증용 최소 오류 기록 — 오류 메시지만 html[data-js-errors]에 모읍니다(데이터·비밀값 없음). */
 (function () {
@@ -32,11 +32,11 @@
     <form class="lock-form" id="formLock" autocomplete="off">
       <label class="field">
         <span>방 ID</span>
-        <input id="lockRoom" type="text" maxlength="40" placeholder="rm_..." spellcheck="false" autocapitalize="off" required>
+        <input id="lockRoom" type="text" maxlength="512" placeholder="rm_..." spellcheck="false" autocapitalize="off" required>
       </label>
       <label class="field">
         <span>초대 키</span>
-        <input id="lockKey" type="password" maxlength="64" placeholder="inv_..." spellcheck="false" autocapitalize="off" required>
+        <input id="lockKey" type="password" maxlength="512" placeholder="inv_..." spellcheck="false" autocapitalize="off" required>
       </label>
       <button type="submit" class="btn btn-primary lock-submit" id="btnLockEnter">입장</button>
     </form>
@@ -389,11 +389,11 @@
     <p class="dialog-lead" id="modeDialogLead">관제실 방 ID와 초대 키를 입력하면 이 기기에 저장하고 바로 전환합니다.</p>
     <label class="field">
       <span>방 ID</span>
-      <input id="modeRoom" type="text" maxlength="40" placeholder="ai_..." spellcheck="false" autocapitalize="off" required>
+      <input id="modeRoom" type="text" maxlength="512" placeholder="ai_..." spellcheck="false" autocapitalize="off" required>
     </label>
     <label class="field">
       <span>초대 키</span>
-      <input id="modeKey" type="password" maxlength="64" placeholder="inv_..." spellcheck="false" autocapitalize="off" required>
+      <input id="modeKey" type="password" maxlength="512" placeholder="inv_..." spellcheck="false" autocapitalize="off" required>
     </label>
     <p class="dialog-status" id="modeDialogStatus" role="status"></p>
     <div class="dialog-actions">
@@ -403,6 +403,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261201e"></script>
+<script src="app.js?v=20261202a"></script>
 </body>
 </html>

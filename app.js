@@ -36,6 +36,32 @@
 
   function hasInvite() { return INVITE.room.length > 0 && INVITE.key.length >= MIN_KEY_LEN; }
 
+  // 붙여넣은 글(초대 링크 전체·room=·key= 쿼리·초대 지시문 전체)에서 방 ID와 초대 키를 뽑아냅니다.
+  // 방 ID·초대 키를 코드에 두지 않고, 사용자가 붙여넣은 값에서만 읽습니다.
+  function extractInvite(text) {
+    var raw = String(text || '');
+    if (raw.length > 100000) raw = raw.slice(0, 100000);   // 붙여넣은 글이 아주 길어도 한 번만 훑습니다
+    if (raw.indexOf('room=') < 0 && raw.indexOf('key=') < 0) return null;
+    function pick(name) {
+      var token = name + '=';
+      var at = raw.indexOf(token);
+      while (at > 0 && '?&# \t\n('.indexOf(raw.charAt(at - 1)) < 0) at = raw.indexOf(token, at + 1);
+      if (at < 0) return '';
+      var end = raw.length;
+      ['&', '#', ' ', '\t', '\n', ')'].forEach(function (ch) {
+        var i = raw.indexOf(ch, at + token.length);
+        if (i >= 0 && i < end) end = i;
+      });
+      var v = raw.slice(at + token.length, end).split('+').join(' ');
+      try { v = decodeURIComponent(v); } catch (e) { /* 원문 그대로 사용 */ }
+      return String(v || '').trim();
+    }
+    var room = sanitizeRoom(pick('room'));
+    var key = sanitizeKey(pick('key'));
+    if (!room && !key) return null;
+    return { room: room, key: key };
+  }
+
   // 방(ID) + 초대 키마다 localStorage를 따로 써서, 방의 내용이 다른 방으로 새지 않게 합니다.
   function stateKey() { return KEY_HEAD + '/room/' + INVITE.room + '/' + INVITE.key; }
 
@@ -71,6 +97,19 @@
   var BOOKMARKS = loadBookmarks();
   var CURRENT_MODE = 'family';
   function isAi() { return CURRENT_MODE === 'ai'; }
+
+  // 마지막으로 쓰던 모드(applyMode가 저장) — 기본 주소로 다시 들어왔을 때 어느 방을 열지 고릅니다.
+  function loadSavedMode() {
+    try { return localStorage.getItem(MODE_KEY) === 'ai' ? 'ai' : 'family'; } catch (e) { return 'family'; }
+  }
+
+  // 기본 주소 자동 입장에 쓸 방 — 마지막 모드의 방을 먼저, 없으면 저장된 다른 방.
+  function savedRoomForAutoEntry() {
+    var m = loadSavedMode();
+    var saved = BOOKMARKS[m] || BOOKMARKS[m === 'ai' ? 'family' : 'ai'];
+    if (!saved) return null;
+    return { room: saved.room, key: saved.key, mode: modeOfRoom(saved.room) };
+  }
 
   function inviteUrl(room, key) {
     return window.location.origin + window.location.pathname +
@@ -2976,7 +3015,8 @@
     else n.removeAttribute('data-kind');
   }
 
-  function showLock(msg, kind) {
+  // hint: 자동 입장이 거부됐을 때처럼 INVITE가 비어 있어도, 어느 방이었는지 잠금 화면에 알려 줍니다.
+  function showLock(msg, kind, hint) {
     ENTERED = false;
     document.body.classList.add('is-locked');
     if (appRoot) appRoot.hidden = true;
@@ -2984,11 +3024,12 @@
     if (lockScreen) lockScreen.hidden = false;
     setInert(lockScreen, false);
     if (msg) setLockStatus(msg, kind || 'error');
+    var titleRoom = INVITE.room || (hint && hint.room) || '';
     // 관제실 초대(ai_...)로 들어온 경우에는 잠금 화면 제목도 관제실로 맞춥니다.
     var lt = $('#lockTitle');
-    if (lt) lt.textContent = modeOfRoom(INVITE.room) === 'ai' ? 'AI 사단 통합 관제실' : '피클 합동 회의실';
+    if (lt) lt.textContent = modeOfRoom(titleRoom) === 'ai' ? 'AI 사단 통합 관제실' : '피클 합동 회의실';
     var r = $('#lockRoom');
-    if (r && !r.value && INVITE.room) r.value = INVITE.room;
+    if (r && !r.value && titleRoom) r.value = titleRoom;
   }
 
   function showApp() {
@@ -3011,9 +3052,10 @@
     return '연결할 수 없습니다. 네트워크와 초대 링크를 확인해 주세요.';
   }
 
-  function enterRoom(room, key, fromUrl) {
-    room = sanitizeRoom(room);
-    key = sanitizeKey(key);
+  // auto: 저장된 방으로 자동 입장한 경우 — 주소창에 초대 키를 남기지 않고(fromUrl), 거부됐을 때 방 ID만 미리 채웁니다.
+  function enterRoom(room, key, fromUrl, auto) {
+    room = sanitizeRoom(String(room || '').trim());
+    key = sanitizeKey(String(key || '').trim());
     if (!room) {
       setLockStatus('방 ID를 입력해 주세요. 초대 링크에서 「room=」 뒤의 값을 붙여 넣으면 됩니다.', 'error');
       return;
@@ -3043,11 +3085,12 @@
           openModeDialog(modeOfRoom(room), statusMessage(code) + ' 저장된 접속 정보를 확인해 주세요.');
         } else {
           if (fromUrl) history.replaceState({}, '', window.location.pathname);
-          showLock(statusMessage(code), 'error');
+          showLock(statusMessage(code), 'error', auto ? { room: room } : null);
         }
         return;
       }
       // 입장 성공 — 모드별 접속 정보를 이 기기에 저장하고 화면 모드(가족/관제실)를 맞춥니다.
+      // 자동 입장(fromUrl)일 때는 주소창에 초대 키를 남기지 않고 기본 주소 그대로 둡니다.
       saveBookmark(modeOfRoom(room), room, key);
       if (!fromUrl) history.replaceState({}, '', inviteUrl(room, key));
       var k = $('#lockKey');
@@ -3057,9 +3100,51 @@
     });
   }
 
+  // 초대 링크를 방 ID 칸이나 초대 키 칸에 통째로 붙여넣어도 두 칸이 자동으로 채워지게 합니다(잠금 화면·접속 정보 창 공통).
+  function fillInviteFields(text, roomInput, keyInput) {
+    var got = extractInvite(text);
+    if (!got || !roomInput || !keyInput) return false;
+    if (got.room) roomInput.value = got.room;
+    if (got.key) keyInput.value = got.key;
+    return true;
+  }
+
+  function inviteTextFrom(el, e) {
+    if (e && e.clipboardData) {
+      try { return e.clipboardData.getData('text') || ''; } catch (err) { return ''; }
+    }
+    return String(el.value || '');
+  }
+
+  function wireInviteFields(roomId, keyId) {
+    var roomInput = document.getElementById(roomId);
+    var keyInput = document.getElementById(keyId);
+    if (!roomInput || !keyInput) return;
+    [roomInput, keyInput].forEach(function (el) {
+      // 붙여넣기 — 입력칸 maxlength에 잘리기 전에 클립보드 원문을 그대로 읽어 파싱합니다.
+      el.addEventListener('paste', function (e) {
+        var text = inviteTextFrom(el, e);
+        if (!text || !fillInviteFields(text, roomInput, keyInput)) return;
+        e.preventDefault();
+        (keyInput.value ? keyInput : roomInput).focus();
+      });
+      // 자동 완성·타이핑처럼 paste 이벤트 없이 값이 들어온 경우.
+      el.addEventListener('input', function () {
+        var v = String(el.value || '');
+        if (v.indexOf('room=') < 0 && v.indexOf('key=') < 0) return;
+        fillInviteFields(v, roomInput, keyInput);
+      });
+    });
+  }
+  wireInviteFields('lockRoom', 'lockKey');
+  wireInviteFields('modeRoom', 'modeKey');
+
   if ($('#formLock')) {
     $('#formLock').addEventListener('submit', function (e) {
       e.preventDefault();
+      // 붙여넣기 이벤트 없이 URL이 남아 있어도 제출 시 한 번 더 풀어 넣습니다.
+      fillInviteFields($('#lockRoom').value, $('#lockRoom'), $('#lockKey'));
+      fillInviteFields($('#lockKey').value, $('#lockRoom'), $('#lockKey'));
       enterRoom($('#lockRoom').value, $('#lockKey').value, false);
     });
   }
@@ -3366,6 +3451,15 @@
       var r = $('#modeRoom');
       if (r && !r.value) r.focus();
       else if (keyInput) keyInput.focus();
+      // 실패 뒤 다시 열린 창은 오류 문구가 화면 밖으로 밀리지 않게 그 자리로 스크롤하고,
+      // 초대 키는 통째로 선택해 두어 붙여넣기로 바로 바꿀 수 있게 합니다.
+      if (errText) {
+        var st = $('#modeDialogStatus');
+        if (st && typeof st.scrollIntoView === 'function') {
+          try { st.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { st.scrollIntoView(false); }
+        }
+        if (keyInput) { try { keyInput.select(); } catch (e) { /* 선택 미지원 무시 */ } }
+      }
     }, 40);
   }
 
@@ -3373,6 +3467,8 @@
     modeDialogEl.addEventListener('cancel', function () { setModeDialogStatus('', null); });
     $('#formModeDialog').addEventListener('submit', function (e) {
       e.preventDefault();
+      fillInviteFields($('#modeRoom').value, $('#modeRoom'), $('#modeKey'));
+      fillInviteFields($('#modeKey').value, $('#modeRoom'), $('#modeKey'));
       var room = sanitizeRoom($('#modeRoom').value);
       var key = sanitizeKey($('#modeKey').value);
       if (!room) {
@@ -3491,13 +3587,23 @@
 
   renderAll();
 
-  // 초대 링크로 들어왔으면 바로 입장을 확인하고, 아니면 잠금 화면만 보여 줍니다.
+  // 초대 링크로 들어왔으면 바로 입장을 확인합니다.
+  // 초대 파라미터가 하나도 없는 기본 주소로 다시 들어오면, 이 기기에 저장해 둔 방(마지막 모드 우선)으로
+  // 자동 입장합니다 — 방 ID·초대 키를 매번 다시 묻지 않습니다. 저장된 방 접속이 거부(401/403)·실패할 때만
+  // 잠금 화면을 띄웁니다(방 ID는 미리 채워 둠). 자동 입장은 주소창에 초대 키를 남기지 않습니다.
   if (hasInvite()) {
     enterRoom(INVITE.room, INVITE.key, true);
+  } else if (readParam('room') || readParam('key')) {
+    // room=·key=가 잘못 적힌 링크 — 저장된 방으로 대신 들어가지 않고 링크 오류를 알립니다.
+    showLock('초대 링크가 올바르지 않습니다. 방 ID와 초대 키를 다시 확인해 주세요.', 'error');
   } else {
-    showLock(readParam('room') || readParam('key')
-      ? '초대 링크가 올바르지 않습니다. 방 ID와 초대 키를 다시 확인해 주세요.'
-      : '', null);
+    var autoRoom = savedRoomForAutoEntry();
+    if (autoRoom) {
+      applyMode(autoRoom.mode);   // 잠금 화면이 스쳐 지나갈 때도 마지막 모드의 색·문구로 열리게
+      enterRoom(autoRoom.room, autoRoom.key, true, true);
+    } else {
+      showLock('', null);
+    }
   }
 
   // 다른 탭의 변경 반영
@@ -3520,6 +3626,11 @@
     // 두 값의 비율(vv.height / innerHeight)로는 키보드를 알아챌 수 없습니다. 그래서 '닫힌 때의 높이'와 비교합니다.
     var baseHeight = 0;
 
+    // 접속 정보 창(모달 <dialog>)이 열려 있거나 잠금 화면(입장 전)일 때 — 이때는 화면을 밀거나 되돌리지 않습니다.
+    function overlayOpen() {
+      return !!(modeDialogEl && modeDialogEl.open) || !ENTERED;
+    }
+
     function editing() {
       var a = document.activeElement;
       if (!a) return false;
@@ -3535,6 +3646,15 @@
       if (h > 0) {
         root.style.setProperty('--app-vh', Math.round(h) + 'px');
         root.style.setProperty('--app-top', top + 'px');
+        root.style.setProperty('--dlg-vh', Math.round(h) + 'px');   // 접속 정보 창이 키보드 위에 다 들어오게
+      }
+      // 모달·잠금 화면 입력 중에는 키보드 추적을 하지 않습니다.
+      // iOS Safari는 <dialog>/고정 레이아웃의 입력칸을 키보드 위로 올리려고 visualViewport를 스크롤하는데,
+      // 아래 window.scrollTo(0, 0)·is-kb 토글이 이를 되돌리면 둘이 서로 밀어내 화면이 미친 듯이 위아래로 떨렸습니다.
+      if (overlayOpen()) {
+        root.classList.remove('is-kb');
+        baseHeight = 0;   // 창을 닫은 뒤 처음 잰 높이를 새 기준값으로 잡습니다
+        return;
       }
       var isKb = root.classList.contains('is-kb');
       // 기준 높이는 화면이 커졌거나(키보드 닫힘) 키보드와 무관한 창 크기 변화일 때만 갱신합니다.
@@ -3598,7 +3718,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261201e',
+    version: '20261202a',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
@@ -3625,6 +3745,24 @@
       return { count: out.length, ids: out };
     },
     mode: function () { return CURRENT_MODE; },
+    // 잠금·자동 입장 실측 — 방 ID·초대 키 값은 담지 않고 유무만 알려 줍니다.
+    entry: function () {
+      return {
+        entered: ENTERED,
+        mode: CURRENT_MODE,
+        roomPrefix: String(INVITE.room || '').slice(0, 3),
+        keyLen: String(INVITE.key || '').length,
+        savedMode: loadSavedMode(),
+        saved: { family: !!BOOKMARKS.family, ai: !!BOOKMARKS.ai },
+        lockVisible: !!(lockScreen && !lockScreen.hidden),
+        urlHasKey: /[?&]key=/.test(window.location.search)
+      };
+    },
+    // 붙여넣은 초대 링크·초대 지시문에서 room=·key=를 뽑는지 실측(키는 길이만 돌려줍니다)
+    parseInvite: function (text) {
+      var got = extractInvite(text);
+      return got ? { room: got.room, keyLen: got.key.length } : null;
+    },
     tab: function () { return currentTab; },
     // 🔬 과학토론방 실측 — 탭 활성 여부·iframe이 실제로 요청한 주소(비밀값 없음)
     science: function () {

@@ -1902,6 +1902,10 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   background: #fff;
   box-shadow: 0 30px 70px rgba(60, 45, 10, .28);
   color: var(--ink);
+  /* 키보드가 올라와도 접속 정보 창이 잘리거나 튀지 않게 — 보이는 높이 안에 두고 안쪽만 스크롤합니다.
+     --dlg-vh는 app.js syncViewport가 visualViewport 높이로 채웁니다(모달이 열려 있는 동안만). */
+  max-height: calc(100vh - 24px);
+  max-height: calc(var(--dlg-vh, 100dvh) - 24px);
 }
 .dialog::backdrop { background: rgba(42, 36, 24, .42); backdrop-filter: blur(2px); }
 .dialog-body {
@@ -1909,6 +1913,10 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   flex-direction: column;
   gap: 12px;
   padding: clamp(18px, 3vw, 24px);
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .dialog-body h2 { margin: 0; font-size: 17px; }
 .dialog-lead { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
