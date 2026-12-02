@@ -18,7 +18,8 @@
   // 초대 전용: 기본 주소로 들어오면 회의실 대신 잠금 화면을 띄우고,
   // ?room=<방 ID>&key=<초대 키> 초대 링크로만 입장합니다.
   function sanitizeRoom(v) {
-    return String(v || '').replace(/[^\w\-가-힣]/g, '').slice(0, 40);
+    // 붙여넣은 링크가 통째로 남아 있어도(…&key=…) 방 ID 부분만 쓰도록 & · # 앞에서 자릅니다.
+    return String(v || '').split('&')[0].split('#')[0].replace(/[^\w\-가-힣]/g, '').slice(0, 40);
   }
   function sanitizeKey(v) {
     return String(v || '').replace(/[^\w\-]/g, '').slice(0, 64);
@@ -3128,11 +3129,17 @@
         e.preventDefault();
         (keyInput.value ? keyInput : roomInput).focus();
       });
-      // 자동 완성·타이핑처럼 paste 이벤트 없이 값이 들어온 경우.
+      // 자동 완성·타이핑처럼 paste 이벤트 없이 값이 들어온 경우 — 타이핑 중간에 URL을 잘못 쪼개지 않게
+      // 입력이 잠깐 멈춘 뒤에 한 번만 확인합니다(paste는 위에서 바로 처리).
+      var inputTimer = null;
       el.addEventListener('input', function () {
-        var v = String(el.value || '');
-        if (v.indexOf('room=') < 0 && v.indexOf('key=') < 0) return;
-        fillInviteFields(v, roomInput, keyInput);
+        if (inputTimer) clearTimeout(inputTimer);
+        inputTimer = setTimeout(function () {
+          inputTimer = null;
+          var v = String(el.value || '');
+          if (v.indexOf('room=') < 0 && v.indexOf('key=') < 0) return;
+          fillInviteFields(v, roomInput, keyInput);
+        }, 350);
       });
     });
   }
