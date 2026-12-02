@@ -157,6 +157,30 @@
 `main` 브랜치에 푸시하면 `.github/workflows/deploy.yml`이 GitHub Pages로 배포합니다.
 (저장소 Settings → Pages → Source: **GitHub Actions**)
 
+## 🩹 모바일(iPhone) 입장·화면 진동 대응 (v=20261202b)
+
+- **iOS 자동 확대 차단** — iOS Safari는 글자가 **16px 미만**인 입력칸을 탭하면 그 칸이 화면에 꽉 차도록 화면을 강제로
+  확대합니다. 이 앱은 `html, body`가 `position: fixed`인 전체 화면 앱이라 확대되는 순간 `visualViewport`가 요동치며
+  첫 화면·접속 정보 창이 위아래로 격하게 떨리고 버튼 터치 좌표까지 어긋났습니다.
+  그래서 `@media (max-width: 768px)`에서 `input · select · textarea`(잠금 화면·접속 정보 창·안건·참가자)의 글자를
+  모두 **16px**로 올렸습니다(`styles.css` 맨 끝). 두 손가락 확대는 그대로 됩니다.
+- **높이 추적 가드** — `syncViewport()`의 `apply()`는 **맨 먼저** `overlayOpen() || zoomed()`를 보고 돌아갑니다.
+  잠금 화면(입장 전)·접속 정보 창(`#modeDialog`)이 열려 있거나 화면 배율이 1에서 5% 넘게 벗어난 동안에는
+  `--app-vh`·`--app-top`을 쓰지 않고 `is-kb`도 만지지 않습니다(예전에는 값을 쓴 뒤에 막아서 진동이 남았습니다).
+- **접속 정보 창 높이 고정** — `--dlg-vh` 동적 변경을 없애고 `.dialog`·`.dialog-body`를 `max-height: 85dvh` +
+  안쪽 스크롤로 고정했습니다. 창을 열 때 입력칸에 강제로 주던 포커스는 없앴습니다(키보드가 팝업을 밀어 올리지 않게 제목에만 포커스).
+- **잠금 화면 정렬** — `@media (max-width: 640px)`에서 `.lock`을 `align-items: flex-start` +
+  `padding-top: max(20px, env(safe-area-inset-top))`로 두어 키보드가 올라와도 카드가 튀지 않습니다.
+- **입장 실패 원인 정리** — `required` 속성 대신 우리말 안내로 검증하고(브라우저 기본 말풍선이 제출을 조용히 막던 문제),
+  제출 시 `extractInvite()`가 방 ID칸·초대 키칸 어느 쪽에 붙여둔 초대 링크에서도 `room=`·`key=`를 다시 뽑습니다
+  (제로폭 문자 `\u200b`·전각 공백 제거). 초대 키 칸은 iOS 암호 자동완성이 끼어들지 않도록
+  `type="text"` + `-webkit-text-security: disc`(글자만 가림)로 바꿨습니다.
+- **무한 대기 없음** — 입장 확인 `fetch`(`adoptInitial`)에 `AbortController` **10초** 타임아웃을 걸어,
+  응답이 없으면 `연결 응답이 없습니다(10초 초과). 네트워크를 확인한 뒤 다시 시도해 주세요.`를 보여 주고 버튼을 되살립니다.
+- **실측 스크립트** — `test-mobile.py`(모바일 뷰포트 390×844 · iPhone 터치 에뮬레이션으로 잠금 화면 입장·모드 창 전환·
+  401 복구·10초 타임아웃 확인, `--local`로 로컬 파일 서빙)와 `test-syntax.py`(app.js 문법).
+  두 스크립트 모두 비밀값을 `config/`에서만 읽고 출력하지 않습니다.
+
 ## 데이터
 
 데이터는 초대받은 방(`rooms/<방 ID>/<초대 키>`)에만 있고, 초대 없이는 어떤 방 데이터도 보이지 않습니다.

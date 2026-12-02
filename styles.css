@@ -1902,10 +1902,11 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   background: #fff;
   box-shadow: 0 30px 70px rgba(60, 45, 10, .28);
   color: var(--ink);
-  /* 키보드가 올라와도 접속 정보 창이 잘리거나 튀지 않게 — 보이는 높이 안에 두고 안쪽만 스크롤합니다.
-     --dlg-vh는 app.js syncViewport가 visualViewport 높이로 채웁니다(모달이 열려 있는 동안만). */
-  max-height: calc(100vh - 24px);
-  max-height: calc(var(--dlg-vh, 100dvh) - 24px);
+  /* 키보드가 올라와도 접속 정보 창이 잘리거나 튀지 않게 — 높이를 동적으로 바꾸지 않고(그러면 키보드가
+     오르내릴 때마다 창이 출렁이며 화면이 떨립니다) 보이는 화면 높이(dvh) 기준 고정값으로 두고,
+     넘치는 내용은 창 안쪽(.dialog-body)에서만 스크롤합니다. */
+  max-height: 85vh;
+  max-height: 85dvh;
   overflow: hidden;   /* 둥근 모서리로 잘라 안쪽(.dialog-body)만 스크롤합니다. */
 }
 .dialog::backdrop { background: rgba(42, 36, 24, .42); backdrop-filter: blur(2px); }
@@ -1914,8 +1915,7 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   flex-direction: column;
   gap: 12px;
   padding: clamp(18px, 3vw, 24px);
-  max-height: calc(100vh - 24px);
-  max-height: calc(var(--dlg-vh, 100dvh) - 24px);
+  max-height: 85dvh;   /* 창 높이 고정 + 안쪽 스크롤 — 키보드가 올라와도 높이가 출렁이지 않습니다. */
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1946,6 +1946,7 @@ body[data-mode="ai"] .photo-chip-x { background: #101B2D; border-color: #2C3E5C;
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 모바일에서 키보드가 올라오면 카드가 위아래로 튀지 않게 화면 위쪽에 붙입니다(아래 @media 640px). */
   padding: clamp(18px, 5vw, 48px) clamp(14px, 4vw, 32px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2811,4 +2812,39 @@ body[data-mode="ai"] .ptr-pill { border-color: #3D5273; background: rgba(9, 16, 
 
 /* 사단 탭에서는 사단 현황 바가 상태별 인원을 보여 주므로 상단 중복 숫자는 숨깁니다. */
 body[data-mode="ai"] .panel-attend .panel-sub #attendStatus { display: none; }
+
+/* ============================================================
+   iOS 자동 확대(auto-zoom) 차단 — 입력 요소 글자는 항상 16px 이상
+   ============================================================ */
+/* iOS Safari는 글자가 16px보다 작은 입력칸을 탭하면 그 입력칸이 화면에 꽉 차도록
+   화면을 강제로 확대합니다. 이 앱은 html/body가 position:fixed로 화면에 고정돼 있어서
+   확대되는 순간 visualViewport가 요동치고 첫 화면·접속 정보 창 전체가 격하게 위아래로 떨리며
+   버튼 터치 좌표까지 어긋납니다. 그래서 좁은 화면에서는 모든 입력 요소를 16px로 올려
+   자동 확대가 아예 일어나지 않게 합니다(사용자가 직접 두 손가락으로 확대하는 것은 그대로 됩니다). */
+@media (max-width: 768px) {
+  input, select, textarea,
+  input[type="text"], input[type="url"], input[type="password"], input[type="search"], input[type="email"],
+  .lock-form input, .field input, .field select, .field textarea,
+  .item-form-row input, .item-form-row select, .inline-form input {
+    font-size: 16px;
+  }
+  /* 16px로 키운 만큼 입력칸 안쪽 여백을 조금 줄여 한 줄 높이가 과하게 커지지 않게 합니다. */
+  .lock-form input, .field input { padding: 10px 12px; }
+}
+
+@media (max-width: 640px) {
+  /* 잠금 화면 — 키보드가 올라와도 카드 윗부분이 화면 밖으로 밀리거나 위아래로 튀지 않게 위쪽 정렬. */
+  .lock {
+    align-items: flex-start;
+    padding-top: max(20px, env(safe-area-inset-top, 0px));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  /* 접속 정보 창 — 화면 아래쪽에 붙어 키보드에 가려지지 않게(가운데 정렬 대신 위쪽 정렬). */
+  .dialog { margin-top: max(8px, env(safe-area-inset-top, 0px)); }
+  .dialog-body { max-height: 78dvh; }
+}
+
+/* 초대 키 칸 — 비밀번호 입력칸(type=password)은 iOS 암호 자동완성·'강력한 암호' 제안이 끼어들어
+   입력값을 덮어쓰는 일이 있어 일반 텍스트 칸으로 두고 글자만 가립니다. */
+.is-secret { -webkit-text-security: disc; text-security: disc; }
 

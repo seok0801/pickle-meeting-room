@@ -40,7 +40,12 @@
   // 붙여넣은 글(초대 링크 전체·room=·key= 쿼리·초대 지시문 전체)에서 방 ID와 초대 키를 뽑아냅니다.
   // 방 ID·초대 키를 코드에 두지 않고, 사용자가 붙여넣은 값에서만 읽습니다.
   function extractInvite(text) {
-    var raw = String(text || '');
+    // 붙여넣은 글에 섞여 들어오는 보이지 않는 문자(제로폭·BOM)·전각 공백·줄바꿈을 먼저 정리합니다.
+    // (iOS에서 초대 링크를 붙여넣으면 \u200b 같은 문자가 끼어들어 room= · key= 를 못 찾는 일이 있습니다)
+    var raw = String(text || '')
+      .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+      .replace(/[\u00A0\u3000]/g, ' ')
+      .trim();
     if (raw.length > 100000) raw = raw.slice(0, 100000);   // 붙여넣은 글이 아주 길어도 한 번만 훑습니다
     if (raw.indexOf('room=') < 0 && raw.indexOf('key=') < 0) return null;
     function pick(name) {
@@ -2740,8 +2745,19 @@
 
     // 입장 직전 1회: 키가 맞는지 확인하고, 이미 있는 방 데이터를 받아옵니다.
     // 401/403 이면 초대 키가 틀린 것이므로 입장을 막습니다.
+    // 네트워크가 멈춰 응답이 없을 때 '입장 확인 중…'에서 영원히 기다리지 않도록 10초에 한 번 끊습니다.
+    var ADOPT_TIMEOUT_MS = 10000;
     function adoptInitial() {
-      return fetch(endpoint(), { cache: 'no-store' }).then(function (r) {
+      var ac = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timedOut = false;
+      var timer = ac ? setTimeout(function () {
+        timedOut = true;
+        try { ac.abort(); } catch (e) { /* 이미 끝난 요청 */ }
+      }, ADOPT_TIMEOUT_MS) : 0;
+      function clearTimer() { if (timer) { clearTimeout(timer); timer = 0; } }
+      var opts = { cache: 'no-store' };
+      if (ac) opts.signal = ac.signal;
+      return fetch(endpoint(), opts).then(function (r) {
         if (r.status === 401 || r.status === 403) {
           var denied = new Error('초대 키가 올바르지 않습니다');
           denied.code = r.status;
@@ -2757,6 +2773,19 @@
         if (data) applyRemote(data, true);
         else push(true);
         return true;
+      }).then(function (ok) {
+        clearTimer();
+        return ok;
+      }, function (err) {
+        clearTimer();
+        // 시간 초과로 끊은 경우 — 화면에는 '연결 응답이 없습니다'로 알리도록 표시를 남깁니다.
+        // (AbortError에는 DOMException 기본 code(20)가 붙으므로 code가 아니라 우리 타이머로 판별합니다)
+        if (timedOut) {
+          var t = new Error('연결 시간 초과');
+          t.code = 'timeout';
+          throw t;
+        }
+        throw err;
       });
     }
 
@@ -3016,6 +3045,16 @@
     else n.removeAttribute('data-kind');
   }
 
+  // 입장 확인 중에는 [입장]·[저장하고 전환] 버튼을 잠깐 막아 두 번 눌러 요청이 겹치지 않게 합니다.
+  function setEntering(on) {
+    ['#btnLockEnter', '#btnModeConnect'].forEach(function (sel) {
+      var b = $(sel);
+      if (!b) return;
+      b.disabled = !!on;
+      b.setAttribute('aria-busy', on ? 'true' : 'false');
+    });
+  }
+
   // hint: 자동 입장이 거부됐을 때처럼 INVITE가 비어 있어도, 어느 방이었는지 잠금 화면에 알려 줍니다.
   function showLock(msg, kind, hint) {
     ENTERED = false;
@@ -3045,10 +3084,13 @@
     renderRoomChip();
     renderAll();
     showTab(currentTab);
+    // 잠금 화면에서는 높이 추적을 멈춰 두었으므로, 회의실 화면이 뜨면 한 번 다시 맞춰 봅니다.
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { /* 무시 */ }
   }
 
   function statusMessage(code) {
     if (code === 401 || code === 403) return '초대 키가 올바르지 않습니다. 대장님이 보낸 초대 링크를 다시 확인해 주세요.';
+    if (code === 'timeout') return '연결 응답이 없습니다(10초 초과). 네트워크를 확인한 뒤 다시 시도해 주세요.';
     if (code) return '연결할 수 없습니다 (HTTP ' + code + '). 잠시 뒤 다시 시도해 주세요.';
     return '연결할 수 없습니다. 네트워크와 초대 링크를 확인해 주세요.';
   }
@@ -3073,8 +3115,12 @@
     clearReplyTarget();   // 다른 방·모드로 옮겨 가면 답장 대상은 그 방의 메시지가 아닐 수 있습니다
     state = loadState();
     setLockStatus('입장 확인 중…', null);
+    setModeDialogStatus('', null);
+    if (modeDialogEl && modeDialogEl.open) modeDialogEl.close();
+    setEntering(true);
 
     Sync.enter(room, key, function (code) {
+      setEntering(false);
       if (code) {
         INVITE.room = prev.room;
         INVITE.key = prev.key;
@@ -3453,21 +3499,20 @@
     }
     if (keyInput) keyInput.value = saved ? saved.key : (sameRoom ? INVITE.key : '');
     setModeDialogStatus(errText || '', errText ? 'error' : null);
+    setEntering(false);
     if (modeDialogEl && typeof modeDialogEl.showModal === 'function' && !modeDialogEl.open) modeDialogEl.showModal();
-    setTimeout(function () {
-      var r = $('#modeRoom');
-      if (r && !r.value) r.focus();
-      else if (keyInput) keyInput.focus();
-      // 실패 뒤 다시 열린 창은 오류 문구가 화면 밖으로 밀리지 않게 그 자리로 스크롤하고,
-      // 초대 키는 통째로 선택해 두어 붙여넣기로 바로 바꿀 수 있게 합니다.
-      if (errText) {
+    // 창을 열자마자 입력칸에 강제로 포커스를 주지 않습니다.
+    // (iOS Safari는 포커스를 받은 입력칸을 키보드 위로 올리려고 화면을 스크롤·확대해 팝업을 튀게 만듭니다.
+    //  사용자가 직접 입력칸을 탭하면 키보드가 올라오고, 그때는 화면 높이 추적이 멈춰 있어 흔들리지 않습니다.)
+    if (errText) {
+      // 실패 뒤 다시 열린 창은 오류 문구가 화면 밖으로 밀리지 않게 그 자리로 스크롤만 해 둡니다.
+      setTimeout(function () {
         var st = $('#modeDialogStatus');
         if (st && typeof st.scrollIntoView === 'function') {
           try { st.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { st.scrollIntoView(false); }
         }
-        if (keyInput) { try { keyInput.select(); } catch (e) { /* 선택 미지원 무시 */ } }
-      }
-    }, 40);
+      }, 40);
+    }
   }
 
   if (modeDialogEl) {
@@ -3645,7 +3690,22 @@
       return tag === 'input' || tag === 'textarea' || tag === 'select' || a.isContentEditable === true;
     }
 
+    // 핀치 확대·자동 확대 요청으로 화면 배율이 바뀌어 있는 동안인지.
+    // 이때는 높이 조정이나 scrollTo(0, 0)을 하지 않습니다(확대한 화면을 되돌리려다 더 떨립니다).
+    function zoomed() {
+      return !!(vv && vv.scale && Math.abs(vv.scale - 1) > 0.05);
+    }
+
     function apply() {
+      // ① 잠금 화면·접속 정보 창이 열려 있을 때, ② 화면이 확대된 동안에는
+      // 화면 높이 변수(--app-vh·--app-top)와 is-kb, window.scrollTo(0, 0)을 아예 건드리지 않습니다.
+      // iOS Safari는 입력칸을 키보드 위로 올리려고 visualViewport를 스크롤·확대하는데,
+      // 아래 조정이 이를 되돌리면 둘이 서로 밀어내 화면이 격하게 떨렸습니다.
+      if (overlayOpen() || zoomed()) {
+        root.classList.remove('is-kb');
+        baseHeight = 0;   // 다음에 처음 잰 높이를 새 기준값으로 잡습니다
+        return;
+      }
       var inner = window.innerHeight || 0;
       var vvH = vv ? (vv.height || 0) : 0;
       var h = vvH ? Math.min(vvH, inner || vvH) : inner;
@@ -3653,15 +3713,6 @@
       if (h > 0) {
         root.style.setProperty('--app-vh', Math.round(h) + 'px');
         root.style.setProperty('--app-top', top + 'px');
-        root.style.setProperty('--dlg-vh', Math.round(h) + 'px');   // 접속 정보 창이 키보드 위에 다 들어오게
-      }
-      // 모달·잠금 화면 입력 중에는 키보드 추적을 하지 않습니다.
-      // iOS Safari는 <dialog>/고정 레이아웃의 입력칸을 키보드 위로 올리려고 visualViewport를 스크롤하는데,
-      // 아래 window.scrollTo(0, 0)·is-kb 토글이 이를 되돌리면 둘이 서로 밀어내 화면이 미친 듯이 위아래로 떨렸습니다.
-      if (overlayOpen()) {
-        root.classList.remove('is-kb');
-        baseHeight = 0;   // 창을 닫은 뒤 처음 잰 높이를 새 기준값으로 잡습니다
-        return;
       }
       var isKb = root.classList.contains('is-kb');
       // 기준 높이는 화면이 커졌거나(키보드 닫힘) 키보드와 무관한 창 크기 변화일 때만 갱신합니다.
@@ -3733,7 +3784,7 @@
 
   // 화면 검증용 최소 상태(비밀값 없음) — 자동 점검이 앱이 끝까지 실행됐는지 확인합니다.
   window.__PMR = {
-    version: '20261202a',
+    version: '20261202b',
     ready: true,
     // 렌더 실측 — 관제실에서 상태 갱신만 들어올 때 채팅 목록이 다시 그려지지 않는지 확인합니다.
     renders: function () {
