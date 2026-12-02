@@ -257,15 +257,16 @@ with sync_playwright() as p:
 
     # ---------- ⓗ 응답 없는 네트워크(30초 지연) → 10초 뒤 명확한 오류(무한 대기 없음) ----------
     ctx, page = new_page(browser)
+    page.goto(BASE + "?t=h", wait_until="domcontentloaded", timeout=60000)
+    wait_ready(page)
+    page.fill("#lockRoom", fam["room_id"])
+    page.fill("#lockKey", fam["invite_key"])
+    # 페이지 로드·입력까지 끝난 뒤에 네트워크를 30초 지연 상태로 바꿉니다(입장 확인 요청만 느려지게).
     cdp = ctx.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.emulateNetworkConditions", {
         "offline": False, "latency": 30000, "downloadThroughput": 200000, "uploadThroughput": 200000,
     })
-    page.goto(BASE + "?t=h", wait_until="domcontentloaded", timeout=60000)
-    wait_ready(page)
-    page.fill("#lockRoom", fam["room_id"])
-    page.fill("#lockKey", fam["invite_key"])
     t0 = __import__("time").time()
     page.click("#btnLockEnter")
     try:
