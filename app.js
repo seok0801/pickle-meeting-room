@@ -2308,7 +2308,7 @@
 
   /* ------------------------------ 하단 독 3탭 ------------------------------ */
 
-  var PANEL_TABS = ['chat', 'agenda', 'attend', 'settings', 'science'];   // science = 🔬 과학토론방(모드 바 전용, 독 버튼 없음)
+  var PANEL_TABS = ['chat', 'agenda', 'attend', 'settings'];
   var currentTab = 'chat';
   var dockButtons = Array.prototype.slice.call(document.querySelectorAll('.dock-btn'));
 
@@ -2355,29 +2355,9 @@
         if (box) box.focus();
       }
     }
-    if (tab === 'science') loadScienceFrame(false);
-    setModeBar();   // 모드 바 하이라이트는 tab에 따라 달라집니다(과학토론방 ↔ 가족·관제실)
+    setModeBar();
     updateSummaryVisibility();
   }
-
-  // 🔬 과학토론방 — PC2의 Tailscale 비공개 웹 보드를 이 화면 안에 띄웁니다.
-  // 처음 탭을 열 때 data-src를 src로 옮겨 요청을 시작합니다(잠금 화면·다른 탭에서는 요청하지 않음).
-  var SCIENCE_URL = 'https://desktop-abfindertherapeutics.tail250540.ts.net/science-debate/';
-
-  function loadScienceFrame(force) {
-    var f = $('#scienceFrame');
-    if (!f) return;
-    var want = f.dataset.src || SCIENCE_URL;
-    if (force) {
-      // ↻ — 같은 주소라도 새로 받도록 캐시 무효 파라미터를 붙입니다.
-      f.src = want + (want.indexOf('?') < 0 ? '?' : '&') + '_r=' + Date.now();
-      return;
-    }
-    if (!f.getAttribute('src')) f.src = want;
-  }
-
-  var btnScienceReload = $('#btnScienceReload');
-  if (btnScienceReload) btnScienceReload.addEventListener('click', function () { loadScienceFrame(true); });
 
   // 사단 현황 바 — 관제실 모드의 '사단' 탭에서만 자리를 차지합니다.
   // (오더·일감·설정 탭에서는 display:none 상태로 완전히 숨겨 채팅 면을 가리지 않습니다.)
@@ -3443,21 +3423,9 @@
 
   // 모드 버튼 — 두 방 모두 저장돼 있으면 한 번에 전환, 아니면 접속 정보 입력창을 엽니다.
   function requestMode(mode) {
-    // 🔬 과학토론방 — 방 접속 정보와 무관한 외부 보드라 탭만 띄웁니다(입장 전에는 동작하지 않음).
-    if (mode === 'science') {
-      if (!ENTERED) return;
-      showTab('science');
-      return;
-    }
     mode = mode === 'ai' ? 'ai' : 'family';
     if (!ENTERED) return;
-    if (mode === CURRENT_MODE) {
-      // 과학토론방을 보고 있었다면 같은 방 모드 버튼은 '회의실 화면으로 돌아가기'가 됩니다.
-      if (currentTab === 'science') showTab('chat');
-      return;
-    }
-    // 다른 방으로 옮겨 갈 때는 과학토론방에서 먼저 나옵니다(입장 실패로 입력창이 떠도 화면이 어긋나지 않게).
-    if (currentTab === 'science') showTab('chat');
+    if (mode === CURRENT_MODE) return;
     var saved = BOOKMARKS[mode];
     if (saved) { enterRoom(saved.room, saved.key, false); return; }
     openModeDialog(mode);
